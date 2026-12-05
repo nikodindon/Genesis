@@ -133,7 +133,7 @@ def test_v2_migration_preserves_rows_and_interruption_state(tmp_path):
     store.initialize()
     store.initialize()
     with closing(sqlite3.connect(store.path)) as db:
-        assert db.execute("PRAGMA user_version").fetchone() == (3,)
+        assert db.execute("PRAGMA user_version").fetchone() == (len(MIGRATIONS),)
         for table in tables[:-1]:
             assert db.execute(f"SELECT * FROM {table}").fetchall() == before[table]
         after = db.execute("SELECT * FROM turns ORDER BY id").fetchall()

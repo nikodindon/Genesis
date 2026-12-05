@@ -5,6 +5,7 @@ import os
 import platform
 import webbrowser
 from collections.abc import Awaitable, Callable
+from pathlib import Path
 from time import perf_counter
 
 import httpx
@@ -24,6 +25,11 @@ from genesis.presentation import terminal_label, terminal_text
 from genesis.providers.base import ErrorKind, Message, ModelInfo, ProviderError
 from genesis.providers.setup import Providers, build_providers, require_oauth_extra
 from genesis.runtime import Runtime
+from genesis.tools.agent import Agent, Limits, ToolResult
+from genesis.tools.executor import Executor, encoded
+from genesis.tools.policy import Policy
+from genesis.tools.registry import SPECS
+from genesis.tools.workspace import Workspace
 
 
 class Picker(ModalScreen[str | None]):
@@ -66,6 +72,20 @@ class Picker(ModalScreen[str | None]):
         self.dismiss(None)
 
 
+class ToolApproval(Picker):
+    CSS = """
+    ToolApproval { align: center middle; background: #070d15 80%; }
+    ToolApproval #picker { height: 80%; }
+    ToolApproval #observation { height: 1fr; border: solid #345365; }
+    """
+
+    def compose(self) -> ComposeResult:
+        with Vertical(id="picker"):
+            with VerticalScroll(id="observation", can_focus=True):
+                yield Static(Text(terminal_text(self.title_text)))
+            yield OptionList(*(Option(Text(label)) for _, label in self.options), id="choices")
+
+
 class GenesisApp(App[None]):
     TITLE = "GENESIS"
     CSS = """
@@ -97,6 +117,9 @@ class GenesisApp(App[None]):
         initial: str | None = None,
         warning: str = "",
         store: Store | None = None,
+        executor: Executor | None = None,
+        limits: Limits = Limits(),
+        coarse_only: bool = False,
     ) -> None:
         super().__init__()
         self.providers = providers
@@ -110,6 +133,10 @@ class GenesisApp(App[None]):
         self.metrics = ""
         self.warning = warning
         self.store = store
+        self.executor = executor or Executor()
+        self.policy = Policy(workspace=self.executor.workspace is not None)
+        self.tool_limits = limits
+        self.coarse_only = coarse_only
         self.session: dict | None = None
         self.session_count = 0
         self.memory_status = "Opening" if store else "Disabled"
@@ -123,7 +150,7 @@ class GenesisApp(App[None]):
         self._cancel_generation = False
 
     def compose(self) -> ComposeResult:
-        yield Static("◆  GENESIS   /   REMEMBRANCE", id="brand")
+        yield Static("◆  GENESIS   /   FIRST TOOLS", id="brand")
         with Horizontal(id="layout"):
             with Vertical(id="conversation"):
                 yield Static("CONVERSATION", classes="accent")
@@ -180,9 +207,11 @@ class GenesisApp(App[None]):
         self.query_one("#activity", Static).update(Text(self.operation or self.metrics))
         self.query_one("#spinner").display = bool(self.operation)
 
-    def _append_transcript(self, message: str, style: str = "") -> None:
+    def _append_transcript(self, message: str, style: str = "", *, before=None) -> None:
         messages = self.query_one("#messages", VerticalScroll)
-        messages.mount(Static(Text(terminal_text(message), style=style), classes="entry"))
+        messages.mount(
+            Static(Text(terminal_text(message), style=style), classes="entry"), before=before
+        )
         messages.scroll_end(animate=False)
 
     def _flush_stream_preview(self) -> None:
@@ -441,6 +470,26 @@ class GenesisApp(App[None]):
             if turn is not None:
                 await asyncio.to_thread(self.store.finish, turn, reply, "completed")
 
+        async def record(item: ToolResult) -> None:
+            if turn is not None:
+                await asyncio.to_thread(self.store.record_tool, turn, item)
+            self._append_transcript(
+                f"Tool · {item.name} {encoded(item.arguments)} · {item.status} · "
+                f"{item.duration_ms} ms\n{encoded(item.result)}",
+                "#60ded3",
+                before=self._active,
+            )
+
+        def state(status: str, name: str, args: dict) -> None:
+            self._append_transcript(
+                f"Tool · {name} {encoded(args)} · {status}", "#60ded3", before=self._active
+            )
+
+        def reset_preview() -> None:
+            self._parts.clear()
+            self._active.update(Text("Genesis · waiting for next response…"))
+            self._dirty = False
+
         try:
             if self._cancel_generation or self._leaving_genesis:
                 raise asyncio.CancelledError
@@ -450,6 +499,18 @@ class GenesisApp(App[None]):
                 append,
                 persist=persist if self.store else None,
                 sanitize=clean if self.store else terminal_text,
+                agent=Agent(
+                    self.policy,
+                    self.executor,
+                    limits=self.tool_limits,
+                    coarse_only=self.coarse_only,
+                    confirm=self._confirm_tool,
+                    event=state,
+                    record=record,
+                )
+                if self.model.tools is True
+                else None,
+                on_round=reset_preview,
             )
         except (Exception, asyncio.CancelledError) as error:
             visible = clean("".join(self._parts))
@@ -489,6 +550,30 @@ class GenesisApp(App[None]):
             self._dirty = False
             self._cancel_generation = False
 
+    async def _confirm_tool(self, stage: str, name: str, data: dict) -> bool:
+        answer = asyncio.get_running_loop().create_future()
+        provider = self.entry.label if self.entry else self.selected
+        title = (
+            f"Allow this local read? Nothing is sent yet.\n{name}: {encoded(data)}"
+            if stage == "read"
+            else f"Send this observation to {provider}"
+            + (" and save it in this transcript" if self.store else "")
+            + "?\n"
+            f"{name}: {encoded(data)}"
+        )
+        screen = ToolApproval(title, [("no", "Deny"), ("yes", "Approve this once")])
+
+        def done(value: str | None) -> None:
+            if not answer.done():
+                answer.set_result(value == "yes")
+
+        self.push_screen(screen, done)
+        try:
+            return await answer
+        finally:
+            if self.screen is screen:
+                screen.dismiss(None)
+
     def _send(self, raw: str) -> None:
         prompt = clean(raw) if self.store else raw
         if raw != prompt:
@@ -523,7 +608,8 @@ class GenesisApp(App[None]):
             self.push_screen(
                 Picker(
                     f"Send to {self.entry.label}: this prompt and {count} completed prior turn(s)? "
-                    "No saved user memories will be sent.",
+                    "Replies may summarize tools; raw tool results and saved user memories "
+                    "are not replayed.",
                     [("no", "Keep this conversation local"), ("yes", "Send this context")],
                 ),
                 send,
@@ -557,6 +643,12 @@ class GenesisApp(App[None]):
             )
         for turn in turns[-40:]:
             self._append_transcript(f"You\n{turn['prompt']}", "bold")
+            for item in turn["tool_calls"]:
+                self._append_transcript(
+                    f"Saved tool · {item['name']} {encoded(item['arguments'])} · "
+                    f"{item['status']} · {item['duration_ms']} ms\n{encoded(item['result'])}",
+                    "#60ded3",
+                )
             label = "" if turn["status"] == "completed" else f" · {turn['status'].upper()}"
             self._append_transcript(
                 f"Genesis · {turn['provider']} / {turn['model']}{label}\n{turn['reply']}", "#60ded3"
@@ -701,7 +793,7 @@ class GenesisApp(App[None]):
 
     def _leave(self) -> None:
         self._leaving_genesis = True
-        if self.store and self.operation == "Generating":
+        if self.operation == "Generating":
             self._cancel_generation = True
             self.runtime.cancel()
             return  # The worker finalizes the turn before exiting.
@@ -712,7 +804,7 @@ class GenesisApp(App[None]):
         self.exit()
 
     def action_interrupt(self) -> None:
-        if self.store and self.operation == "Generating":
+        if self.operation == "Generating":
             self._cancel_generation = True
             self.runtime.cancel()
         elif self.store and self.operation in {"Opening memory", "Updating memory"}:
@@ -736,12 +828,35 @@ class GenesisApp(App[None]):
                 "/sessions  /resume [ID]  /rename TITLE  /new [TITLE]  /delete  /export [md|json]\n"
                 "/memory  /remember TEXT  /remember #ID TEXT  /forget ID\n"
                 "/chronicle [add TEXT|export]  /backup\n"
+                "/tools  /permissions  /inventory\n"
                 "Ctrl+C cancels the active operation or exits when idle."
             )
         elif message == "/status":
             self._append_transcript(self._status().strip())
         elif self.operation:
             self._append_transcript("An operation is running. Use Ctrl+C to cancel it.", "yellow")
+        elif message == "/tools":
+            advertised = (
+                {item["name"] for item in self.policy.definitions(coarse_only=self.coarse_only)}
+                if self.model and self.model.tools is True
+                else set()
+            )
+            self._append_transcript(
+                "Native tool availability\n"
+                + "\n".join(
+                    f"{name}: {self.policy.availability(name)}"
+                    + ("" if name in advertised else " · not advertised")
+                    for name in SPECS
+                )
+            )
+        elif message == "/permissions":
+            self._append_transcript(
+                "Only coarse OS and root disk facts can be sent automatically. "
+                "Other reads and their exact outgoing results need separate "
+                "approval. No writes or commands. Limits: " + str(self.tool_limits)
+            )
+        elif message == "/inventory" and self.store:
+            self._start("Reading inventory", self._inventory)
         elif message == "/models":
             self.action_models()
         elif message == "/providers":
@@ -782,6 +897,16 @@ class GenesisApp(App[None]):
         else:
             self._send(message)
 
+    async def _inventory(self) -> None:
+        rows = await asyncio.to_thread(self.store.inventory)
+        self._append_transcript(
+            "Recorded observations (not live)\n"
+            + (
+                "\n".join(f"{row['recorded_at']} · {row['title']}: {row['body']}" for row in rows)
+                or "No recorded inventory."
+            )
+        )
+
 
 async def _main(store: Store) -> None:
     path = preferences_path()
@@ -791,6 +916,36 @@ async def _main(store: Store) -> None:
     except (OSError, ValueError):
         preferences = Preferences(path)
         warning = "Could not read the previous selection; existing settings were not changed."
+    workspace = None
+    if root := os.environ.get("GENESIS_WORKSPACE"):
+        try:
+            workspace = Workspace(
+                Path(root),
+                (
+                    store.directory,
+                    path.parent,
+                    Path.home() / ".config",
+                    Path.home() / ".ssh",
+                    Path.home() / ".local",
+                ),
+            )
+            async with asyncio.timeout(5):
+                await workspace.execute("list_files", ".")
+        except (OSError, ValueError, TimeoutError):
+            workspace = None
+            warning += (
+                "\nWorkspace unavailable: private dedicated directory and Bubblewrap required."
+            )
+    try:
+        limits = Limits(
+            rounds=int(os.getenv("GENESIS_TOOL_ROUNDS", "4")),
+            calls=int(os.getenv("GENESIS_TOOL_CALLS", "6")),
+            seconds=float(os.getenv("GENESIS_TOOL_SECONDS", "90")),
+            tool_seconds=float(os.getenv("GENESIS_TOOL_CALL_SECONDS", "5")),
+            output=int(os.getenv("GENESIS_TOOL_OUTPUT", "24000")),
+        )
+    except ValueError:
+        raise SystemExit("Genesis: invalid tool limits.") from None
     async with httpx.AsyncClient(timeout=httpx.Timeout(60, connect=10), trust_env=False) as client:
         await GenesisApp(
             build_providers(client),
@@ -798,10 +953,15 @@ async def _main(store: Store) -> None:
             initial=os.environ.get("GENESIS_PROVIDER"),
             warning=warning,
             store=store,
+            executor=Executor(workspace),
+            limits=limits,
+            coarse_only=os.getenv("GENESIS_TOOL_COARSE_ONLY") == "1",
         ).run_async()
 
 
 def main() -> None:
+    if hasattr(os, "geteuid") and os.geteuid() == 0:
+        raise SystemExit("Genesis: run as a normal user, not root.")
     store = Store(data_path())
     try:
         with store.exclusive_instance():

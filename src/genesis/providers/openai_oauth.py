@@ -6,6 +6,7 @@ from collections.abc import AsyncGenerator, Awaitable, Callable
 import httpx
 
 from genesis.providers.base import (
+    TOOL_INSTRUCTIONS,
     Completed,
     ErrorKind,
     ModelInfo,
@@ -13,10 +14,12 @@ from genesis.providers.base import (
     Request,
     StreamEvent,
     TextDelta,
+    ToolCall,
     http_error,
     json_object,
     sse_data,
 )
+from genesis.tools.schema import MAX_ARGUMENTS
 
 RESOURCE = "https://api.openai.com/v1"
 
@@ -57,6 +60,14 @@ def _failure(body: dict, status: int | None = None) -> ProviderError:
     )
 
 
+def _tool_capability(item: dict) -> bool | None:
+    advertised = item.get("supports_function_calling")
+    if isinstance(advertised, bool):
+        return advertised
+    # This exact catalog entry was verified on the official plan Responses endpoint.
+    return True if item["slug"] == "gpt-6-luna" else None
+
+
 class OpenAIOAuth:
     def __init__(self, client: httpx.AsyncClient, access_token: Callable[[], Awaitable[str]]):
         self._client = client
@@ -88,6 +99,7 @@ class OpenAIOAuth:
                 name
                 if isinstance(name := item.get("display_name"), str) and name
                 else item["slug"],
+                tools=_tool_capability(item),
             )
             for item in catalog
             if isinstance(item, dict)
@@ -111,6 +123,29 @@ class OpenAIOAuth:
             "store": False,
             "stream": True,
         }
+        if request.tools:
+            body.update(
+                instructions=TOOL_INSTRUCTIONS,
+                include=["reasoning.encrypted_content"],
+                tools=[
+                    {
+                        "type": "namespace",
+                        "name": "genesis",
+                        "description": "Controlled local read-only inventory",
+                        "tools": [
+                            dict(tool, type="function", strict=True) for tool in request.tools
+                        ],
+                    }
+                ],
+            )
+            for exchange in request.exchanges:
+                body["input"].extend(exchange.replay)
+                body["input"].extend(
+                    {"type": "function_call_output", "call_id": call.id, "output": output}
+                    for call, output in zip(exchange.calls, exchange.outputs, strict=True)
+                )
+        fragments: dict[str, str] = {}
+        announced: set[str] = set()
         try:
             async with self._client.stream(
                 "POST",
@@ -137,8 +172,69 @@ class OpenAIOAuth:
                             raise ProviderError(ErrorKind.PROTOCOL, "Invalid text delta.")
                         yield TextDelta(delta)
                     elif kind == "response.completed":
-                        yield Completed()
+                        details = event.get("response")
+                        output = details.get("output") if isinstance(details, dict) else None
+                        if not isinstance(output, list) and (request.tools or output is not None):
+                            raise ProviderError(
+                                ErrorKind.PROTOCOL, "Missing completed Responses output."
+                            )
+                        calls, replay = [], []
+                        confirmed = set()
+                        for item in output or []:
+                            if not isinstance(item, dict):
+                                raise ProviderError(
+                                    ErrorKind.PROTOCOL, "Invalid Responses output item."
+                                )
+                            if item.get("type") == "function_call":
+                                item_id, call_id, name, args = (
+                                    item.get(k) for k in ("id", "call_id", "name", "arguments")
+                                )
+                                if (
+                                    not request.tools
+                                    or item.get("status") != "completed"
+                                    or item.get("namespace") != "genesis"
+                                    or not all(
+                                        isinstance(v, str) and v
+                                        for v in (item_id, call_id, name, args)
+                                    )
+                                    or len(args) > MAX_ARGUMENTS
+                                    or item_id in confirmed
+                                    or (item_id in fragments and fragments[item_id] != args)
+                                ):
+                                    raise ProviderError(
+                                        ErrorKind.PROTOCOL, "Invalid or incomplete function call."
+                                    )
+                                calls.append(ToolCall(call_id, name, args))
+                                confirmed.add(item_id)
+                            if item.get("type") in {"function_call", "reasoning", "message"}:
+                                replay.append(item)
+                        if (announced | fragments.keys()) - confirmed or len(calls) > 16:
+                            raise ProviderError(
+                                ErrorKind.PROTOCOL, "Incomplete function call batch."
+                            )
+                        yield Completed(tuple(calls), tuple(replay) if calls else ())
                         return
+                    elif (
+                        kind == "response.output_item.added"
+                        and isinstance(item := event.get("item"), dict)
+                        and item.get("type") == "function_call"
+                    ):
+                        if not isinstance(item.get("id"), str) or len(announced) >= 16:
+                            raise ProviderError(ErrorKind.PROTOCOL, "Invalid function call item.")
+                        announced.add(item["id"])
+                    elif kind == "response.function_call_arguments.delta":
+                        key, delta = event.get("item_id"), event.get("delta")
+                        if (
+                            not isinstance(key, str)
+                            or not isinstance(delta, str)
+                            or (key not in fragments and len(fragments) >= 16)
+                        ):
+                            raise ProviderError(
+                                ErrorKind.PROTOCOL, "Invalid function argument fragment."
+                            )
+                        fragments[key] = fragments.get(key, "") + delta
+                        if len(fragments[key]) > MAX_ARGUMENTS:
+                            raise ProviderError(ErrorKind.PROTOCOL, "Function arguments too large.")
                     elif kind in {"error", "response.failed", "response.incomplete"}:
                         details = event.get("response")
                         raise _failure(details if isinstance(details, dict) else event)

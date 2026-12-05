@@ -41,6 +41,14 @@ MIGRATIONS = (
            WHEN NEW.generation_id IS NOT OLD.generation_id OR NEW.session_id IS NOT OLD.session_id
            BEGIN SELECT RAISE(ABORT, 'Generation identity is immutable'); END""",
     ),
+    (
+        """CREATE TABLE tool_calls (
+           id INTEGER PRIMARY KEY, generation_id TEXT NOT NULL
+             REFERENCES turns(generation_id) ON DELETE CASCADE,
+           call_id TEXT NOT NULL, name TEXT NOT NULL, arguments TEXT NOT NULL,
+           status TEXT NOT NULL, result TEXT NOT NULL, duration_ms INTEGER NOT NULL,
+           recorded_at TEXT NOT NULL, UNIQUE(generation_id, call_id))""",
+    ),
 )
 
 

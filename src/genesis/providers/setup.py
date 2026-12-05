@@ -64,7 +64,15 @@ def build_providers(client: httpx.AsyncClient, env: Mapping[str, str] = os.envir
         if base:
             try:
                 entry.adapter = ChatCompletions(
-                    client, base, key=env.get(prefix + "API_KEY", ""), alias=model
+                    client,
+                    base,
+                    key=env.get(prefix + "API_KEY", ""),
+                    alias=model,
+                    tool_models=frozenset(
+                        v.strip()
+                        for v in env.get(prefix + "TOOL_MODELS", "").split(",")
+                        if v.strip()
+                    ),
                 )
             except (ValueError, httpx.InvalidURL):
                 entry.problem = f"Invalid {prefix}BASE_URL"

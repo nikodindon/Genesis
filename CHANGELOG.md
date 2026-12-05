@@ -2,7 +2,15 @@
 
 All notable changes to Genesis will be documented here.
 
-## Unreleased — Remembrance
+## Unreleased — First Tools preview
+
+- Added bounded, provider-neutral native tool calling, deterministic read-only policy and two separate approvals for detailed reads and disclosure.
+- Added four fixed Linux system collectors and two optional Bubblewrap-isolated workspace readers. Model-driven writes and program execution remain disabled.
+- Added tool status and results to the Textual transcript, `/tools`, `/permissions`, and `/inventory`.
+- Schema v4 stores structured calls against immutable generation identities; restoration never replays raw observations or reruns tools. Dated coarse snapshots use the existing inventory records and register the first discovery in Chronicle.
+- Verified a live GPT-6 Luna `system_info` round trip through official Responses with temporary local history. Full interactive acceptance and live LAN checks are pending.
+
+## Remembrance
 
 - Added private local SQLite sessions, automatic resume, complete turn metadata and status, Markdown/JSON exports, and consistent SQLite backups.
 - Added explicit local user memories, dated Chronicle entries with provenance, rudimentary storage for future project/system records, and bounded context with permission before sharing saved turns.

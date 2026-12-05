@@ -64,14 +64,13 @@ The roadmap describes intended milestones. A checkbox should only be marked comp
 
 **Exit criteria:** all three providers work against real endpoints, and the user can explicitly switch provider and model within one session without losing its Genesis history.
 
-## Phase 4 — Agent harness
-- [ ] Implement the agent loop.
-- [ ] Define typed tool schemas.
-- [ ] Add workspace-scoped file tools.
-- [ ] Add read-only system inspection.
-- [ ] Add controlled command execution.
-- [ ] Add timeouts and output limits.
-- [ ] Add permission checks and audit logging.
+## Phase 4 — Agent harness (First Tools preview)
+- [x] Implement the bounded agent loop and native Responses / Chat Completions adapters.
+- [x] Define typed tool schemas, permission checks, timeouts, output limits, and structured logging.
+- [x] Add opt-in, sandboxed workspace reads and read-only system inspection.
+- [x] Verify a live native tool call and continuation with GPT-6 Luna.
+- [ ] Complete the interactive First Tools recipe and live LiteLLM / llama-server checks.
+- [ ] Evaluate write and command isolation in QEMU; both capabilities stay disabled on the laptop.
 
 **Exit criteria:** the agent can safely inspect and modify a restricted workspace.
 
@@ -86,7 +85,7 @@ The roadmap describes intended milestones. A checkbox should only be marked comp
 - [x] Migrate and verify a populated database from `759ae74`; test consistent backups under concurrent writes.
 - [ ] Verify resume after a physical reboot.
 - [ ] Store project records and decisions.
-- [ ] Store system inventory snapshots.
+- [x] Store dated coarse system inventory snapshots, separate from live state.
 - [ ] Add searchable memory and session summaries.
 - [ ] Recover context after reboot.
 

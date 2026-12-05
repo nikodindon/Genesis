@@ -8,7 +8,46 @@ Rather than providing a predefined desktop full of applications, Genesis explore
 
 > Start with almost nothing. Build everything together.
 
-**Project status — Remembrance:** the TUI saves sessions locally with SQLite. Real ChatGPT conversations, restart/resume, and automatic OAuth token renewal were verified on Linux. Both LAN providers and VM startup integration remain pending. Genesis does not manage Linux or execute agent tools.
+**Project status — First Tools preview:** Genesis can perform bounded, read-only Linux observations through native model tool calling and save them in local SQLite. The basic GPT-6 Luna tool round trip was verified live; the full interactive recipe, LAN providers and VM integration remain pending. Genesis cannot write files or launch commands on a model's behalf.
+
+## Try First Tools on Linux
+
+Close older Genesis instances before upgrading a store; optionally run `/backup` first.
+First Tools migrates existing stores to schema v4 on startup. To try the narrow profile
+with an isolated session database and preferences (reuses the existing OAuth login):
+
+```bash
+source .venv/bin/activate
+python -m pip install -e '.[oauth]'
+recipe=$(mktemp -d "${TMPDIR:-/tmp}/genesis-first-tools.XXXXXX")
+XDG_STATE_HOME="$recipe/state" GENESIS_DATA_DIR="$recipe/data" \
+  GENESIS_PROVIDER=openai_oauth GENESIS_TOOL_COARSE_ONLY=1 genesis
+```
+
+Select **GPT-6 Luna** with `/models` if needed. Run `/tools`, `/permissions`, then
+ask “Use `system_info` to identify the operating system without guessing.” `/inventory`
+shows dated local observations, not live state. `/chronicle` records the first inventory
+and `/export json` includes tool calls and results.
+
+- `system_info` and `disk_info` can send OS, CPU, RAM and root-filesystem capacity without an extra confirmation. The coarse profile advertises only these two tools.
+- `network_info` (local interface names and link state, no addresses) and `list_packages` (up to 50 installed dpkg package names) require approval to read and approval of the preview before sharing.
+- `list_files` and `read_file` additionally require `GENESIS_WORKSPACE` pointing to a dedicated owner-only directory and a working `/usr/bin/bwrap`. Use synthetic or intentionally shareable files only. Reads are limited to `.txt`, `.md`, `.rst` and `.csv`; the text preview is at most 2 KiB. No links or special files are followed. A sandbox startup failure disables both tools.
+- `write_file` and `run_command` are reserved names, unreachable by the model. There is no shell, write or root mode. Don’t run Genesis as root.
+
+OpenAI OAuth uses native Responses with GPT-6 Luna verified live; other models need an
+explicit capability from the catalog. For LiteLLM and llama-server, Genesis accepts
+explicit function-calling metadata or a comma-separated model list in
+`GENESIS_LITELLM_TOOL_MODELS` / `GENESIS_LLAMA_CPP_TOOL_MODELS`. Only list exact model IDs
+after verifying that their deployment (and llama-server template) emits native streaming
+calls and accepts tool results. The LAN adapters were tested with mocks, not live servers.
+Unknown capability means chat only; Genesis never switches provider automatically.
+
+Tool limits (`GENESIS_TOOL_ROUNDS`, `GENESIS_TOOL_CALLS`, `GENESIS_TOOL_SECONDS`,
+`GENESIS_TOOL_CALL_SECONDS`, `GENESIS_TOOL_OUTPUT`) default to 4 tool rounds, 6 calls,
+90 seconds per agent turn including approval, 5 seconds per action and 24,000 output
+characters across the turn. Ctrl+C cancels the turn; saved observations are not rerun or
+shared as raw model context. Final replies may summarize them and follow the existing
+saved-context consent rule. See [the security boundaries](docs/architecture/OVERVIEW.md#first-tools).
 
 ## Principles
 
@@ -67,7 +106,7 @@ The TUI, agent runtime, and Linux system are separate layers. The first mileston
 └── README.md
 ```
 
-## Quick start: Genesis Remembrance
+## Quick start: Genesis
 
 Requirements: Python 3.11 or newer.
 
@@ -123,7 +162,7 @@ Data lives in `$XDG_DATA_HOME/genesis` or `~/.local/share/genesis` by default. O
 
 Use `/backup` rather than copying the open `memory.sqlite3` file: the snapshot includes committed transactions even if the source uses WAL. To restore, quit Genesis, make a **new** private data directory, copy the snapshot to `memory.sqlite3` inside it with mode `0600`, then launch with `GENESIS_DATA_DIR` pointing to that directory. Backups and exports may contain private conversations and should be protected accordingly.
 
-**One TUI per local data directory.** A second `genesis` process using the same directory exits with a clear error; use a different `GENESIS_DATA_DIR` to run a separate instance. The OS releases the lock on exit or crash; do not remove `instance.lock` while Genesis is running. Close any older Genesis process before upgrading to SQLite schema v3, since older releases do not follow this lock. Editing the live database externally and sharing it across machines or over a network filesystem are unsupported.
+**One TUI per local data directory.** A second `genesis` process using the same directory exits with a clear error; use a different `GENESIS_DATA_DIR` to run a separate instance. The OS releases the lock on exit or crash; do not remove `instance.lock` while Genesis is running. Close older Genesis processes before upgrading; pre-hardening releases did not follow this lock. Editing the live database externally and sharing it across machines or over a network filesystem are unsupported.
 
 ## QEMU development VM
 

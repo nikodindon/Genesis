@@ -228,8 +228,9 @@ class Store:
 
     @staticmethod
     def _turns(db, session_id: str) -> list[dict]:
+        calls = Store._tool_calls(db, session_id)
         return [
-            dict(row)
+            dict(row) | {"tool_calls": calls.get(row["generation_id"], [])}
             for row in db.execute(
                 "SELECT * FROM turns WHERE session_id = ? ORDER BY id", (session_id,)
             )
@@ -402,6 +403,8 @@ class Store:
                         quoted(turn["reply"]),
                     ]
                 )
+                for call in turn["tool_calls"]:
+                    parts.extend(["### Tool observation (untrusted)", quoted(json.dumps(call))])
             text = "\n\n".join(parts) + "\n"
         return self._output(f"session-{session_id}", format, text)
 
@@ -420,3 +423,69 @@ class Store:
                 )
             )
         return self._output("chronicle", "md", "\n\n".join(parts) + "\n")
+
+    def record_tool(self, turn: Generation, item) -> None:
+        with self._db(write=True) as db:
+            at = now()
+            cursor = db.execute(
+                """INSERT INTO tool_calls(generation_id,call_id,name,arguments,status,result,
+                   duration_ms,recorded_at) SELECT generation_id,?,?,?,?,?,?,? FROM turns
+                   WHERE id=? AND session_id=? AND generation_id=? AND status='interrupted'
+                   AND finished_at IS NULL""",
+                (
+                    item.id,
+                    item.name,
+                    json.dumps(item.arguments),
+                    item.status,
+                    json.dumps(item.result),
+                    item.duration_ms,
+                    at,
+                    turn.turn_id,
+                    turn.session_id,
+                    turn.generation_id,
+                ),
+            )
+            if cursor.rowcount != 1:
+                raise ObsoleteGeneration("Tool result belongs to an obsolete generation.")
+            if item.status == "success" and item.name in {"system_info", "disk_info"}:
+                db.execute(
+                    "INSERT INTO records(kind,title,body,recorded_at,source) "
+                    "VALUES ('system_inventory',?,?,?,?)",
+                    (
+                        item.name,
+                        json.dumps(item.result["untrusted_data"]),
+                        at,
+                        "Genesis First Tools",
+                    ),
+                )
+                self._event(
+                    db,
+                    "first_inventory",
+                    "First local system inventory recorded.",
+                    key="first_inventory",
+                )
+
+    def inventory(self) -> list[dict]:
+        with self._db() as db:
+            return [
+                dict(row)
+                for row in db.execute(
+                    """SELECT * FROM records WHERE kind='system_inventory' AND id IN
+                   (SELECT max(id) FROM records WHERE kind='system_inventory' GROUP BY title)
+                   ORDER BY id DESC LIMIT 10"""
+                )
+            ]
+
+    @staticmethod
+    def _tool_calls(db, session_id: str) -> dict[str, list[dict]]:
+        grouped: dict[str, list[dict]] = {}
+        for row in db.execute(
+            "SELECT tool_calls.* FROM tool_calls JOIN turns USING(generation_id) "
+            "WHERE turns.session_id=? ORDER BY tool_calls.id",
+            (session_id,),
+        ):
+            item = dict(row)
+            for key in ("arguments", "result"):
+                item[key] = json.loads(item[key])
+            grouped.setdefault(item["generation_id"], []).append(item)
+        return grouped
