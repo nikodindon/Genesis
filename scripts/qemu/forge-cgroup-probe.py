@@ -160,12 +160,19 @@ def main() -> dict:
         manager.mkdir()
     write(manager / "cgroup.procs", str(os.getpid()))
     write(base / "cgroup.subtree_control", "+cpu +memory +pids")
-    return {
+    report = {
         "kernel": os.uname().release,
         "debian_version": Path("/etc/debian_version").read_text().strip(),
         "controllers": sorted(available),
         "measurements": campaign(base),
     }
+    if Path("/usr/local/lib/forge-sandbox/forge-sandbox-probe.py").is_file():
+        import runpy
+
+        report["sandbox"] = runpy.run_path("/usr/local/lib/forge-sandbox/forge-sandbox-probe.py")[
+            "campaign"
+        ]()
+    return report
 
 
 if __name__ == "__main__":

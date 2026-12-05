@@ -56,6 +56,13 @@ def test_report_requires_a_complete_line(qualification, tmp_path):
     assert qualification.measurement(log) == report
 
 
+def test_modified_sandbox_package_is_rejected(qualification, tmp_path):
+    name = next(iter(qualification.PACKAGES))
+    (tmp_path / name).write_bytes(b"not an authenticated package")
+    with pytest.raises(ValueError, match="package digest mismatch"):
+        qualification.sandbox_bundle(tmp_path)
+
+
 def test_media_requires_both_pinned_signer_and_exact_digest(qualification, tmp_path, monkeypatch):
     iso = tmp_path / "debian-13.8.0-amd64-netinst.iso"
     iso.write_bytes(b"trusted sample")

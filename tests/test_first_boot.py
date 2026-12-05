@@ -31,10 +31,16 @@ def test_headless_modal_uses_loopback_and_cleans_up(tmp_path, monkeypatch):
             Providers({}, OAuth()), Preferences(tmp_path / "prefs"), store=store, headless=True
         )
         async with app.run_test(size=(80, 25)) as pilot:
-            await pilot.pause(0.15)
+
+            async def until(predicate):
+                async with asyncio.timeout(5):
+                    while not predicate():
+                        await pilot.pause(0.02)
+
+            await until(lambda: not app.operation)
             app.query_one(Input).value = "/login"
             await pilot.press("enter")
-            await pilot.pause(0.2)
+            await until(lambda: isinstance(app.screen, HeadlessLogin))
             assert isinstance(app.screen, HeadlessLogin)
             details = app.screen.details
             url = urlsplit(details.splitlines()[-1])
@@ -45,7 +51,7 @@ def test_headless_modal_uses_loopback_and_cleans_up(tmp_path, monkeypatch):
             assert f"-p 2222 -L 127.0.0.1:{port}:127.0.0.1:{port} genesis@127.0.0.1" in details
             assert app.screen.deadline
             await pilot.press("escape")
-            await pilot.pause(0.15)
+            await until(lambda: not app.operation and not isinstance(app.screen, HeadlessLogin))
             assert not app.operation and not isinstance(app.screen, HeadlessLogin)
             try:
                 _, writer = await asyncio.open_connection("127.0.0.1", port)

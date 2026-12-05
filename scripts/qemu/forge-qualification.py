@@ -19,6 +19,37 @@ DISK = "forge-lab.qcow2"
 MARKER = "forge-qualification-v1"
 SIGNER = "DF9B9C49EAA9298432589D76DA87E80D6294BE9B"
 PREFIX = b"FORGE_CGROUP_REPORT "
+PACKAGES = {
+    "bubblewrap_0.12.0-1~deb13u1_amd64.deb": (
+        "70aca4fa8daeacb677ec00e8063eb586f08ae3d94b1f11e684370b5524c43431"
+    ),
+    "libseccomp2_2.6.0-2_amd64.deb": (
+        "89d5138e05fb6a86b9afd8b54dc0fb4b14f4c27c05e6c5f767c2132bdf808531"
+    ),
+}
+
+
+def sandbox_bundle(directory: Path) -> tuple[dict[str, bytes], bytes]:
+    files = {}
+    commands = []
+    for name, digest in PACKAGES.items():
+        with (directory / name).open("rb") as stream:
+            data = stream.read(1024 * 1024)
+            if stream.read(1) or hashlib.sha256(data).hexdigest() != digest:
+                raise ValueError(f"Debian package digest mismatch: {name}")
+        files[name] = data
+        commands.append(f"cp /{name} /target/tmp/{name}")
+    commands.append("in-target dpkg -i " + " ".join(f"/tmp/{name}" for name in PACKAGES))
+    root = "/usr/local/lib/forge-sandbox"
+    sources = {
+        "forge-sandbox-probe.py": (HERE / "forge-sandbox-probe.py", "forge-sandbox-probe.py"),
+    }
+    for path in ("genesis/forge/plan.py", "genesis/forge/sandbox.py", "genesis/tools/schema.py"):
+        sources[Path(path).name] = (HERE.parents[1] / "src" / path, path)
+    for name, (source, dest) in sources.items():
+        files[name] = source.read_bytes()
+        commands.append(f"install -D -m 0644 /{name} /target{root}/{dest}")
+    return files, (" && " + " && ".join(commands)).encode("ascii")
 
 
 def archive(files: dict[str, bytes]) -> bytes:
@@ -88,7 +119,7 @@ def common(directory: Path) -> list[str]:
     ]
 
 
-def install(directory: Path, media: Path, keyring: Path) -> None:
+def install(directory: Path, media: Path, keyring: Path, packages: Path | None = None) -> None:
     if directory.exists():
         raise ValueError("Refusing to install into an existing directory")
     with TemporaryDirectory(prefix="forge-install-", dir=directory.parent) as temp:
@@ -113,7 +144,10 @@ def install(directory: Path, media: Path, keyring: Path) -> None:
         digest = "".join(secrets.choice(alphabet) for _ in range(85)) + secrets.choice("./01")
         root_hash = f"$6${secrets.token_hex(8)}${digest}".encode("ascii")
         preseed = (HERE / "forge-preseed.cfg").read_bytes()
-        files = {"preseed.cfg": preseed.replace(b"@UNUSABLE_RANDOM_HASH@", root_hash)}
+        files, extra = sandbox_bundle(packages) if packages is not None else ({}, b"")
+        files["preseed.cfg"] = preseed.replace(b"@UNUSABLE_RANDOM_HASH@", root_hash).replace(
+            b"@SANDBOX_INSTALL@", extra
+        )
         for name in ("forge-cgroup-probe.py", "forge-cgroup-probe.service"):
             files[name] = (HERE / name).read_bytes()
         with initrd.open("ab") as stream:
@@ -213,20 +247,33 @@ def measure(directory: Path) -> dict:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="action", required=True)
+    media = sub.add_parser("verify-media", help="Authenticate an ISO before extracting from it")
+    media.add_argument("iso", type=Path)
+    media.add_argument("--keyring", type=Path, required=True)
     installer = sub.add_parser("install")
     installer.add_argument("directory", type=Path)
     installer.add_argument("iso", type=Path)
     installer.add_argument("--keyring", type=Path, required=True)
-    sub.add_parser("measure").add_argument("directory", type=Path)
+    installer.add_argument("--sandbox-packages", type=Path)
+    probe = sub.add_parser("measure")
+    probe.add_argument("directory", type=Path)
+    probe.add_argument("--sandbox", action="store_true", help="Require the sandbox fixture report")
     args = parser.parse_args()
     if hasattr(os, "geteuid") and os.geteuid() == 0:
         parser.exit(1, "Do not run the lab as root.\n")
     try:
-        directory = args.directory.absolute()
-        if args.action == "install":
-            install(directory, args.iso.absolute(), args.keyring.absolute())
+        if args.action == "verify-media":
+            verify(args.iso.absolute(), args.keyring.absolute())
+            print("Debian installer signature and SHA-512 verified")
+        elif args.action == "install":
+            install(
+                args.directory.absolute(),
+                args.iso.absolute(),
+                args.keyring.absolute(),
+                args.sandbox_packages,
+            )
         else:
-            result = measure(directory)
+            result = measure(args.directory.absolute())
             print(json.dumps(result, indent=2, sort_keys=True))
             checks = result.get("measurements", {})
             if (
@@ -235,6 +282,7 @@ def main() -> None:
                     for name in ("cpu", "memory", "pids", "kill")
                 )
                 or checks.get("groups_removed") is not True
+                or (args.sandbox and result.get("sandbox", {}).get("pass") is not True)
             ):
                 sys.exit(1)
     except (OSError, ValueError, subprocess.SubprocessError) as error:
