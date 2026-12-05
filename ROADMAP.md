@@ -12,6 +12,8 @@ The roadmap describes intended milestones. A checkbox should only be marked comp
 - [ ] Install a minimal Debian guest.
 - [ ] Verify persistent VM boot and document the exact host setup.
 - [x] Prepare the Windows First Boot guide, Debian installer, and headless OAuth UI.
+- [x] Owner verified Windows 11 / WHPX boot, manual SSH OAuth and live Luna in QEMU.
+- [ ] Run the Windows OAuth assistant and native console polish acceptance, then create Day Zero.
 
 **Exit criteria:** Debian boots reliably in QEMU from the Windows host.
 

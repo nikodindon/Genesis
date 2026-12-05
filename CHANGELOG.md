@@ -2,6 +2,12 @@
 
 All notable changes to Genesis will be documented here.
 
+## First Boot Polish
+
+- Added a PowerShell 5.1 SSH OAuth assistant and a private structured CLI mode; retained the validated manual path. The assistant still requires real Windows acceptance.
+- Added an ASCII border profile for `TERM=linux`, compact tool rows with `/tool` details, safe Markdown display, keyboard history navigation and a local dashboard (`F4`).
+- Kept startup after login on TTY1 opt-in and documented [Day Zero acceptance and backup](docs/development/DAY_ZERO.md).
+
 ## First Boot — Windows QEMU trial (2026-12-05)
 
 - Owner confirmed Debian 13.8 boot from QCOW2 on Windows 11 with QEMU 11.1.0, SSH access and the Genesis TUI at `1267e44`.

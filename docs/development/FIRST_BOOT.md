@@ -4,6 +4,8 @@
 4 vCPU, 4 Gio, disque QCOW2 de 30 Gio, NAT, SSH sur `127.0.0.1:2222`.
 Toutes les commandes `apt` ci-dessous sont **pour l’invité Debian uniquement**.
 
+Voir aussi [console native Debian](CONSOLE.md) et [recette Day Zero](DAY_ZERO.md).
+
 ## 1. Installer QEMU et vérifier WHPX
 
 Depuis [la page de téléchargement de QEMU](https://www.qemu.org/download/#windows),
@@ -30,6 +32,10 @@ Redémarrer **Windows** si la fonctionnalité le demande. La présence de `whpx`
 liste indique que QEMU sait l’utiliser, pas que l’hyperviseur est opérationnel : seul
 un démarrage de VM le confirme. En cas d’échec, conserver le message exact ; essayer
 `-Accelerator tcg` pour distinguer un problème WHPX d’un problème d’image. TCG est plus lent.
+
+Lors de la recette Windows, QEMU 11.2 RC2 échouait avec `0xC0000135` (dépendances
+OpenSSL 3 manquantes). QEMU **11.1.0** a fonctionné. Ne pas mélanger les DLL de
+distributions différentes ; réinstaller un paquet stable et complet.
 
 ## 2. Vérifier le média Debian
 
@@ -82,6 +88,9 @@ arrêtée, démarrer sans ISO :
 ```powershell
 .\scripts\qemu\windows\run-vm.ps1 -DiskPath $disk
 ```
+
+À la fin de l'installation réelle, l'écran est resté noir avec QEMU en pause.
+Une fois l'installation terminée, fermer cette instance et relancer sans ISO a résolu le problème.
 
 ## 4. Contrôler Debian, SSH et installer Genesis
 

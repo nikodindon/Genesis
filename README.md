@@ -12,7 +12,9 @@ Rather than providing a predefined desktop full of applications, Genesis explore
 
 > **Signing in from a headless VM?** Follow the [tested Windows/QEMU OAuth walkthrough (French)](docs/development/OAUTH_QEMU.md). Use `genesis-contact login` over SSH, copy the authorization URL from Bash, forward the exact dynamic callback port, then open the Windows browser. This path succeeded on December 5, 2026; automatic TTY1 startup and full VM acceptance remain pending.
 
-**Project status — First Tools preview:** Genesis can perform bounded, read-only Linux observations through native model tool calling and save them in local SQLite. The basic GPT-6 Luna tool round trip was verified live; the full interactive recipe, LAN providers and VM integration remain pending. Genesis cannot write files or launch commands on a model's behalf.
+PowerShell 5.1 users with SSH key authentication can try `scripts/qemu/windows/connect-oauth.ps1`; validation on Windows is pending. See the [native console guide](docs/development/CONSOLE.md) and the [Day Zero acceptance checklist](docs/development/DAY_ZERO.md).
+
+**Project status — First Boot Polish:** Debian/QEMU boot, manual tunneled OAuth and a live Luna tool round trip were verified on Windows 11 by the project owner. The new Windows helper, native console rendering and final Day Zero acceptance still need testing on that machine. Genesis cannot write files or launch commands on a model's behalf.
 
 ## Try First Tools on Linux
 
