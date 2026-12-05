@@ -127,6 +127,7 @@ The roadmap describes intended milestones. A checkbox should only be marked comp
 - [x] Automate signed Debian installer verification, offline provisioning and capture of bounded cgroup measurements.
 - [x] Add an experimental lab-only Bubblewrap/seccomp launcher and fixed Python fixtures.
 - [x] Prepare descriptor-relative workspace snapshots and commit-pinned laboratory evidence.
+- [x] Add an opt-in unit-loss and task-saturation lab and bind local test previews to the measured runtime.
 - [ ] Qualify the production lifecycle and dependency binding before exposing any run tool.
 - [ ] Demonstrate complete service loss and restart recovery with an independent witness; then qualify mocked integration on each target guest.
 - [ ] Implement immutable intake, independent sandbox launcher and external supervision.

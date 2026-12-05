@@ -1,0 +1,49 @@
+from types import MappingProxyType
+
+import pytest
+
+from genesis.forge import prepared, sandbox
+from genesis.forge.intake import Snapshot
+from genesis.forge.plan import Operation, manifest
+
+
+def selection(runtime="a" * 64, resources=sandbox.QUALIFICATION):
+    files = {"main.py": b"import helper\n", "helper.py": b"value = 1\n"}
+    snapshot = Snapshot(manifest(Operation.RUN, "main.py", files), MappingProxyType(files))
+    return prepared.Prepared(snapshot, runtime, resources)
+
+
+def test_preview_is_bound_to_runtime_and_limits():
+    reference = selection()
+    assert selection(runtime="b" * 64).digest != reference.digest
+    assert selection(resources=sandbox.DEVELOPMENT).digest != reference.digest
+
+
+def test_mismatched_preview_never_calls_sandbox(monkeypatch):
+    monkeypatch.setattr(prepared, "run", lambda *a, **k: pytest.fail("Unsafe dispatch"))
+    with pytest.raises(ValueError, match="Approval does not match"):
+        prepared.execute_approved(selection(), selection(resources=sandbox.DEVELOPMENT).digest)
+
+
+def test_exact_bytes_and_runtime_sent_to_lab(monkeypatch):
+    request = selection()
+
+    def run(plan, sources, *, expected_runtime, resources, cancel):
+        assert plan == request.snapshot.manifest
+        assert sources == dict(request.snapshot.sources)
+        assert expected_runtime == request.runtime and resources == request.resources
+        assert not cancel()
+        return {"status": "fixture"}
+
+    monkeypatch.setattr(prepared, "run", run)
+    assert prepared.execute_approved(request, request.digest) == {"status": "fixture"}
+
+
+def test_runtime_change_refuses_before_staging(monkeypatch, tmp_path):
+    monkeypatch.setattr(sandbox, "require_lab", lambda: tmp_path)
+    monkeypatch.setattr(sandbox, "runtime_profile", lambda: {"sha256": "b" * 64})
+    monkeypatch.setattr(sandbox, "STAGING", tmp_path)
+    request = selection()
+    with pytest.raises(RuntimeError, match="fingerprint changed"):
+        prepared.execute_approved(request, request.digest)
+    assert not list(tmp_path.iterdir())

@@ -63,6 +63,13 @@ def test_modified_sandbox_package_is_rejected(qualification, tmp_path):
         qualification.sandbox_bundle(tmp_path)
 
 
+def test_service_loss_requires_pinned_revision(qualification, tmp_path):
+    with pytest.raises(ValueError, match="requires a pinned revision"):
+        qualification.install(
+            tmp_path / "new", tmp_path / "iso", tmp_path / "key", service_loss=True
+        )
+
+
 def test_evidence_requires_same_revision_and_profile(qualification, tmp_path):
     provenance = {"revision": "a" * 40, "installed_sha256": {"sandbox.py": "aa"}}
     (tmp_path / qualification.PROVENANCE).write_text(json.dumps(provenance))

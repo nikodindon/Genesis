@@ -20,6 +20,8 @@ The [automated Forge lab](docs/development/THE_FORGE.md#automated-debian-cgroup-
 
 Qualification can pin the installed code to a Git commit and report a measured runtime fingerprint. Workspace snapshot collection is being prepared separately from execution and approval.
 
+The optional [activation-gate lab](docs/development/THE_FORGE.md#activation-gate-lab) exercises unit restart, task saturation and a frozen-source preview using fixed fixtures. It does not activate Forge in Genesis.
+
 ## Try First Tools on Linux
 
 Close older Genesis instances before upgrading a store; optionally run `/backup` first.

@@ -238,17 +238,62 @@ and no successful receipt). `KillMode=control-group` is the systemd default for
 the lab service; it is not an experimental result. Do not proceed to simulated
 integration or Hello Forge based on a worker-crash result alone.
 
-For that next campaign, use a dedicated guest service variant and an observer
-in a different unit. Start a bounded fixture, record its PID identity and leaf
-limits from the observer, then kill the service's **main process** while the
-fixture is known alive. Killing the worker or calling a graceful stop is not a
-substitute. The observer should independently verify that no recorded process
-survives, the leaf and its temporary directory are removed, and an unrelated
-sibling stays alive. Repeat with an explicit service restart; verify that the
-interrupted execution is recorded as such and its payload is not dispatched again.
-Also test the crash before the startup gate opens. No fixture or Genesis process
-should have administrative privileges; only the lab service configuration should
-arrange the controlled termination and restart.
+## Activation gate lab
+
+Run the commit-pinned installation and measurement above, adding `--service-loss`
+to **both** commands. This switch installs a dedicated witness and a service
+drop-in on the **new** lab disk. On Windows 11/WHPX the corresponding commands are:
+
+```powershell
+$lab = Join-Path $HOME 'Genesis-Forge-Activation-Lab' # must not exist
+$media = Join-Path $HOME 'Genesis-Forge-Media'
+$iso = Join-Path $media 'debian-13.8.0-amd64-netinst.iso'
+$rev = git rev-parse HEAD
+py -3 .\scripts\qemu\forge-qualification.py install $lab $iso `
+  --keyring (Join-Path $media 'debian-cd.gpg') `
+  --sandbox-packages (Join-Path $media 'packages') --revision $rev --service-loss
+if ($LASTEXITCODE -eq 0) {
+  py -3 .\scripts\qemu\forge-qualification.py measure $lab `
+    --sandbox --service-loss --expect-revision $rev
+}
+```
+
+This qualifies confinement and lifecycle fixtures, not the Genesis integration.
+Do not install OAuth or copy a daily store to the lab. A future Hello Forge guest
+must separately pass mocked integration and the applicable local checks; only
+then should it receive independent authentication if needed. WHPX is untested.
+
+The witness runs in another systemd unit as the unprivileged lab user. The
+supervisor starts an isolated Python fixture; only after its readiness message,
+a bounded trusted helper joins the same leaf and attempts to fill it to eight
+tasks. This does not allow sandboxed Python to fork. The witness verifies the
+leaf and uses pidfds to signal **only the service main process** with `SIGKILL`
+and observe exits of the original members. The drop-in configures
+`KillMode=control-group` and a bounded `Restart=on-failure`; the witness checks
+the old leaf and staging path are gone. The new invocation checks an
+interrupted marker and uses a different fixture rather than replaying the old
+one. This is not a test of systemd itself failing, machine power loss, or a
+production run journal.
+
+The restarted lab can prepare a preview over explicit workspace bytes, approve
+its fingerprint locally as a fixed fixture, change a dependency on disk, and
+run the original frozen bytes. The preview binds the operation, entry, files,
+resource profile and runtime fingerprint. A runtime mismatch rejects before
+staging; a matching hash is not permission to run and does not defend against
+a privileged runtime replacement during launch. Multifile collection is not a
+transactional filesystem snapshot. There is no model-facing approval yet.
+
+| Lab profile | CPU quota / 100 ms | Sampled CPU threshold | Wall | Memory |
+|---|---:|---:|---:|---:|
+| Qualification | 20 ms | 350 ms | 3 s | 64 MiB |
+| Development candidate | 50 ms | 1,500 ms | 6 s | 96 MiB |
+
+The candidate allows ordinary imports and short tests with headroom above the
+qualification cutoff; it remains under the outer lab memory limit of 128 MiB.
+Both profiles keep zero swap, eight tasks, 1 MiB scratch, 8 KiB per output stream,
+the same read-only filesystem and no network. CPU polling can overshoot its
+threshold; do not describe it as a strict ceiling or infer a worst-case bound
+from one measurement. No profile is enabled in the Genesis application.
 
 ### Architecture and scope
 

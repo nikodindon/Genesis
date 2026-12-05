@@ -2,6 +2,10 @@
 
 All notable changes to Genesis will be documented here.
 
+## The Forge activation gate lab
+
+- Add an independent witness for forced supervisor loss and restart, a bounded task-saturation fixture, and a lab-only binding of frozen workspace bytes to a reviewed runtime and resource profile. Genesis execution and provider disclosure remain disabled.
+
 ## The Forge reproducibility gates
 
 - Add commit-pinned fixture transfer and guest hash checks, runtime fingerprints and a strict task-limit startup probe. Prepare bounded, immutable, descriptor-relative workspace snapshots. None of these changes connects execution to Genesis.
