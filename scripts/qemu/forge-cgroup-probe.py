@@ -170,7 +170,18 @@ def main() -> dict:
 
 if __name__ == "__main__":
     try:
-        print("FORGE_CGROUP_REPORT " + json.dumps({"schema": 1, **main()}), flush=True)
+        result = {"schema": 1, **main()}
     except (OSError, RuntimeError, subprocess.SubprocessError) as exc:
-        print("FORGE_CGROUP_REPORT " + json.dumps({"schema": 1, "blocked": str(exc)}), flush=True)
-        sys.exit(1)
+        result = {"schema": 1, "blocked": str(exc)}
+    report = json.dumps(result) + "\n"
+    # Preserve evidence independently of the serial transport. Only systemd's
+    # dedicated lab service supplies the state directory.
+    if os.environ.get("STATE_DIRECTORY") == "/var/lib/forge-cgroup-probe":
+        path = Path("/var/lib/forge-cgroup-probe")
+        with (path / "latest.tmp").open("w", encoding="ascii") as stream:
+            stream.write(report)
+            stream.flush()
+            os.fsync(stream.fileno())
+        (path / "latest.tmp").replace(path / "latest.json")
+    print("\nFORGE_CGROUP_REPORT " + report, end="", flush=True)
+    sys.exit(1 if "blocked" in result else 0)

@@ -56,9 +56,14 @@ py -3 .\scripts\qemu\forge-qualification.py install $lab $iso --keyring $key
 if ($LASTEXITCODE -eq 0) { py -3 .\scripts\qemu\forge-qualification.py measure $lab }
 ```
 
-The host waits for a complete JSON serial report, requests ACPI shutdown, and
-returns nonzero if any check fails. Installer exit alone is not evidence; inspect
+The host waits for a complete JSON serial report and guest shutdown, and returns
+nonzero if any check fails. The lab unit requests poweroff through systemd on
+success or failure, without granting privileges to the probe. Installer exit alone is not evidence; inspect
 `installer.log` on failure and use a **new** lab directory for another install.
+Each measurement retains a private `measurement-*` directory with separate guest
+console, probe serial and QMP logs. The probe uses `ttyS1` to avoid competing with
+the login console on `ttyS0`. An intentional leaf OOM must not stop the supervisor;
+the lab service explicitly uses `OOMPolicy=continue`.
 Do not substitute another disk. The unattended lab intentionally locks login;
 changes to packages or the service require a new provisioned lab. For a future
 Genesis integration lab, use a separate fresh guest: build/review a synthetic
@@ -83,6 +88,32 @@ new leaf and reads back the configured limits. The CPU fixture checks throttling
 and reads cumulative usage; the memory fixture checks OOM-kill accounting; the
 task fixture checks thread denial; the termination fixture verifies that the leaf
 with a parent and child becomes unpopulated, while a sibling is not killed.
+
+### Linux/KVM observation
+
+QEMU 8.2.2 ran KVM as the ordinary development user. The signed Debian 13.8
+amd64 netinst ISO passed SHA-512 verification, installed without a guest NIC on
+a new disk, and booted kernel `6.12.117+deb13-amd64`. The guest kernel reported
+a cgroup OOM kill of the synthetic Python fixture (UID 997, about 34 MiB
+anonymous RSS at the kill). That is evidence of a cgroup memory kill, not a
+complete report of effective limits. The initial serial reporting run failed to
+produce the required JSON record; the guest journal logged Python exit status
+120. A repeat on a corrected copy of that disposable disk, using dedicated
+`ttyS1`, returned all four checks and leaf cleanup:
+
+| Check | Measured result |
+|---|---|
+| CPU | 300,852 µs cumulative, 14 throttled periods out of 15 at `20000 100000` |
+| Memory | peak 33,554,432 bytes at 32 MiB with swap disabled; kernel reported the fixture OOM kill |
+| Tasks | one recorded denial at `pids.max=4` |
+| Termination | two members before kill, leaf unpopulated afterward, sibling stayed alive |
+| Cleanup | all fixture leaves removed |
+
+An intermediate boot produced a complete report but did not power off on the
+host ACPI request. The final measurement above used the updated unit to request
+poweroff through systemd: the launcher received JSON and QEMU exited normally.
+This verifies the lab shutdown, not crash cleanup or Forge confinement. The probe
+also retains the last report in its private state directory inside the guest.
 
 On a guest where the controllers are not delegated, inspect the service and its
 parent slice with `systemctl show` and inspect `cgroup.controllers` and

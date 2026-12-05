@@ -402,39 +402,46 @@ def test_tui_confirmation_cancel_and_restore_without_reexecution(tmp_path):
                 executor=reader,
             )
 
+        async def until(pilot, predicate):
+            async with asyncio.timeout(5):
+                while not predicate():
+                    await pilot.pause(0.02)
+
         async def send(app, pilot, value):
             app.query_one(Input).value = value
             await pilot.press("enter")
-            await pilot.pause(0.15)
 
         app = app_for(provider, executor)
         async with app.run_test(size=(110, 30)) as pilot:
-            await pilot.pause(0.15)
+            await until(pilot, lambda: not app.operation)
             await send(app, pilot, "Cancel this")
+            await until(pilot, lambda: isinstance(app.screen, ToolApproval))
             assert isinstance(app.screen, ToolApproval)
             await pilot.press("ctrl+c")
-            await pilot.pause(0.15)
+            await until(pilot, lambda: not app.operation)
             assert not app.operation and not executor.calls
             cancelled = store.resume()[1][-1]["tool_calls"][0]
             assert cancelled["status"] == "cancelled" and cancelled["proposed_at"]
             assert cancelled["confirmation_ms"] is not None and cancelled["execution_ms"] is None
             assert cancelled["arguments"] == cancelled["result"] == {}
             await send(app, pilot, "Observe")
+            await until(pilot, lambda: isinstance(app.screen, ToolApproval))
             await pilot.press("down", "enter")
-            await pilot.pause(0.15)
+            await until(pilot, lambda: isinstance(app.screen, ToolApproval) and executor.calls)
             assert isinstance(app.screen, ToolApproval) and len(executor.calls) == 1
             await pilot.press("down", "enter")
-            await pilot.pause(0.15)
+            await until(pilot, lambda: not app.operation)
             assert not app.operation and len(app.runtime.history) == 2
         next_provider, next_executor = Scripted(), Reader()
         restored = app_for(next_provider, next_executor)
         async with restored.run_test(size=(110, 30)) as pilot:
-            await pilot.pause(0.15)
+            await until(pilot, lambda: not restored.operation)
             assert not next_provider.requests and not next_executor.calls
             await send(restored, pilot, "Follow up")
+            await until(pilot, lambda: isinstance(restored.screen, Picker))
             assert isinstance(restored.screen, Picker) and not next_provider.requests
             await pilot.press("down", "enter")
-            await pilot.pause(0.15)
+            await until(pilot, lambda: next_provider.requests)
             request: Request = next_provider.requests[0]
             assert not request.exchanges and "fictitious" not in repr(request)
 
@@ -477,25 +484,32 @@ def test_tui_builder_opt_in_and_one_shot_approval(tmp_path):
         async def submit(pilot, command):
             app.query_one(Input).value = command
             await pilot.press("enter")
-            await pilot.pause(0.20)
+
+        async def until(pilot, predicate):
+            async with asyncio.timeout(6):
+                while not predicate():
+                    await pilot.pause(0.02)
 
         target = root / "hello_genesis.py"
         async with app.run_test(size=(80, 25)) as pilot:
-            await pilot.pause(0.20)
+            await until(pilot, lambda: not app.operation)
             assert not app.policy.builder
             await submit(pilot, "/builder on")
+            await until(pilot, lambda: isinstance(app.screen, Picker))
             assert isinstance(app.screen, Picker) and not app.policy.builder
             await pilot.press("enter")  # Keep Observer is the default.
             assert not app.policy.builder
             await submit(pilot, "/builder on")
+            await until(pilot, lambda: isinstance(app.screen, Picker))
             await pilot.press("down", "enter")
-            await pilot.pause(0.20)
+            await until(pilot, lambda: app.policy.builder and not app.operation)
             assert app.policy.builder
             await submit(pilot, "Create the example.")
+            await until(pilot, lambda: isinstance(app.screen, ToolApproval))
             assert isinstance(app.screen, ToolApproval) and proposed in app.screen.title_text
             assert not target.exists()
             await pilot.press("down", "enter")
-            await pilot.pause(0.25)
+            await until(pilot, lambda: not app.operation)
             assert not app.operation and target.read_text() == proposed
             exchange = provider.requests[-1].exchanges[0]
             assert json.loads(exchange.outputs[0])["applied"] is True

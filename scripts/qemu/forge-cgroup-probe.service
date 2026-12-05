@@ -1,6 +1,8 @@
 [Unit]
 Description=Forge lab cgroup evidence (trusted bounded fixtures)
 ConditionVirtualization=vm
+SuccessAction=poweroff
+FailureAction=poweroff
 
 [Service]
 Type=exec
@@ -8,16 +10,18 @@ User=forge-lab
 Group=forge-lab
 Delegate=cpu memory pids
 NoNewPrivileges=yes
+OOMPolicy=continue
 MemoryMax=128M
 MemorySwapMax=0
 TasksMax=24
 CPUQuota=100%
 RuntimeMaxSec=25s
 TimeoutStopSec=3s
+StateDirectory=forge-cgroup-probe
+StateDirectoryMode=0700
 ExecStart=/usr/bin/python3 -I -B /usr/local/lib/forge-cgroup-probe.py
-StandardOutput=tty
-StandardError=tty
-TTYPath=/dev/ttyS0
+StandardOutput=file:/dev/ttyS1
+StandardError=journal
 
 [Install]
 WantedBy=multi-user.target

@@ -11,9 +11,8 @@ import secrets
 import subprocess
 import sys
 import time
-from contextlib import ExitStack
 from pathlib import Path
-from tempfile import TemporaryDirectory
+from tempfile import TemporaryDirectory, mkdtemp
 
 HERE = Path(__file__).resolve().parent
 DISK = "forge-lab.qcow2"
@@ -176,13 +175,14 @@ def measure(directory: Path) -> dict:
         or "data-file" in info.get("format-specific", {}).get("data", {})
     ):
         raise ValueError("Requires an independent lab disk")
-    with ExitStack() as stack:
-        target = Path(stack.enter_context(TemporaryDirectory(prefix="measurement-", dir=directory)))
-        log = target / "serial.log"
-        qmp = stack.enter_context((target / "qmp.log").open("wb"))
-        serial = str(log).replace(",", ",,")
+    target = Path(mkdtemp(prefix="measurement-", dir=directory))
+    log = target / "serial.log"
+    serial = str(log).replace(",", ",,")
+    console = str(target / "console.log").replace(",", ",,")
+    with (target / "qmp.log").open("wb") as qmp:
         with subprocess.Popen(
-            common(directory) + ["-serial", f"file:{serial}", "-qmp", "stdio"],
+            common(directory)
+            + ["-serial", f"file:{console}", "-serial", f"file:{serial}", "-qmp", "stdio"],
             stdin=subprocess.PIPE,
             stdout=qmp,
         ) as vm:
@@ -191,14 +191,15 @@ def measure(directory: Path) -> dict:
                 while vm.poll() is None and time.monotonic() < deadline:
                     result = measurement(log)
                     if result is not None:
-                        vm.stdin.write(
-                            b'{"execute":"qmp_capabilities"}\n{"execute":"system_powerdown"}\n'
-                        )
-                        vm.stdin.flush()
                         vm.wait(timeout=20)
+                        if vm.returncode != 0:
+                            raise ValueError(f"Guest/QEMU shutdown failed; inspect {target}")
                         return result
                     time.sleep(0.25)
-                raise ValueError("No complete report from the offline guest")
+                result = measurement(log)
+                if result is not None and vm.returncode == 0:
+                    return result
+                raise ValueError(f"No complete report from the offline guest; inspect {target}")
             finally:
                 if vm.poll() is None:
                     vm.terminate()
