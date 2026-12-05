@@ -13,7 +13,8 @@ The roadmap describes intended milestones. A checkbox should only be marked comp
 - [ ] Verify persistent VM boot and document the exact host setup.
 - [x] Prepare the Windows First Boot guide, Debian installer, and headless OAuth UI.
 - [x] Owner verified Windows 11 / WHPX boot, manual SSH OAuth and live Luna in QEMU.
-- [ ] Run the Windows OAuth assistant and native console polish acceptance, then create Day Zero.
+- [x] Verify Windows OAuth assistant sign-in/cancellation, native console and clean reboot; create and structurally check private Day Zero backup (2026-12-05).
+- [ ] Observe effective OAuth renewal in QEMU and test isolated backup restoration.
 
 **Exit criteria:** Debian boots reliably in QEMU from the Windows host.
 
@@ -24,7 +25,7 @@ The roadmap describes intended milestones. A checkbox should only be marked comp
 - [ ] Verify host-to-guest SSH port forwarding.
 - [ ] Install essential development tools.
 - [ ] Install tmux.
-- [ ] Verify independent virtual terminals.
+- [x] Verify independent virtual terminals.
 - [ ] Define VM backup and snapshot procedures.
 
 **Exit criteria:** the guest is usable through its local console and SSH.
@@ -35,8 +36,8 @@ The roadmap describes intended milestones. A checkbox should only be marked comp
 - [x] Add system/provider status panels.
 - [x] Add streaming display, cancellation, and in-memory conversation history (Awakening).
 - [x] Add model/provider pickers and persist their explicit selections independently of history.
-- [ ] Configure Genesis to launch on TTY1.
-- [ ] Keep TTY2 and other consoles available for normal logins.
+- [x] Configure Genesis to launch on TTY1 after local login.
+- [x] Keep TTY2 and other consoles available for normal logins.
 - [x] Support exiting to the launching shell and manually relaunching Genesis.
 
 **Exit criteria:** booting the guest presents Genesis while preserving normal Linux access.
@@ -91,7 +92,7 @@ The roadmap describes intended milestones. A checkbox should only be marked comp
 - [ ] Store project records and decisions.
 - [x] Store dated coarse system inventory snapshots, separate from live state.
 - [ ] Add searchable memory and session summaries.
-- [ ] Recover context after reboot.
+- [x] Recover context after VM reboot (physical hardware still pending).
 
 **Exit criteria:** Genesis can resume work and accurately distinguish remembered information from current system state.
 
@@ -116,7 +117,8 @@ The roadmap describes intended milestones. A checkbox should only be marked comp
 **Exit criteria:** Genesis can build, test, document, and safely recover a small system-level change.
 
 ## Phase 7B — The Builder acceptance / Day Zero gate
-- [ ] Complete First Boot Polish acceptance and preserve an offline private Day Zero backup before enabling writes or commands.
+- [x] Preserve offline private Day Zero backup; source and copy QCOW2 checks passed. See [results](docs/development/DAY_ZERO.md) for remaining qualification items.
+- [ ] Preserve the archive untouched; qualify experimental execution on a separate disk with independent credentials, and verify recovery.
 - [ ] Qualify workspace writes and bounded command execution separately on a disposable VM copy; enforce approval, confinement, cancellation, audit and rollback.
 
 ## Phase 8 — Daily-use environment / Console Workspace
