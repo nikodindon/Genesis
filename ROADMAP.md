@@ -1,0 +1,131 @@
+# Genesis Roadmap
+
+The roadmap describes intended milestones. A checkbox should only be marked complete when the feature is implemented and its completion criteria are met.
+
+## Phase 0 — Repository and development environment
+- [ ] Create the public GitHub repository.
+- [ ] Publish the initial scaffold and MIT license.
+- [ ] Install QEMU on the Windows 11 development host.
+- [ ] Enable and verify WHPX.
+- [ ] Download and verify the Debian Stable AMD64 netinst ISO.
+- [ ] Create the first QCOW2 virtual disk.
+- [ ] Install a minimal Debian guest.
+- [ ] Verify persistent VM boot and document the exact host setup.
+
+**Exit criteria:** Debian boots reliably in QEMU from the Windows host.
+
+## Phase 1 — Linux foundation
+- [ ] Configure hostname and normal user.
+- [ ] Configure network connectivity.
+- [ ] Install and enable OpenSSH.
+- [ ] Verify host-to-guest SSH port forwarding.
+- [ ] Install essential development tools.
+- [ ] Install tmux.
+- [ ] Verify independent virtual terminals.
+- [ ] Define VM backup and snapshot procedures.
+
+**Exit criteria:** the guest is usable through its local console and SSH.
+
+## Phase 2 — Genesis TUI
+- [ ] Establish visual identity and layout.
+- [ ] Build the Textual conversation interface.
+- [ ] Add system/provider status panels.
+- [ ] Add input handling and streaming-ready message display.
+- [ ] Configure Genesis to launch on TTY1.
+- [ ] Keep TTY2 and other consoles available for normal logins.
+- [ ] Support exiting to Bash and manually relaunching Genesis.
+
+**Exit criteria:** booting the guest presents Genesis while preserving normal Linux access.
+
+## Phase 3 — LLM provider integration
+- [ ] Define provider configuration.
+- [ ] Implement OpenAI-compatible chat client.
+- [ ] Connect to LiteLLM.
+- [ ] Support model aliases and streaming.
+- [ ] Handle network errors, rate limits, and unavailable models.
+- [ ] Add llama.cpp compatibility.
+- [ ] Keep credentials out of source control.
+
+**Exit criteria:** Genesis can conduct a real conversation through a configurable provider.
+
+## Phase 4 — Agent harness
+- [ ] Implement the agent loop.
+- [ ] Define typed tool schemas.
+- [ ] Add workspace-scoped file tools.
+- [ ] Add read-only system inspection.
+- [ ] Add controlled command execution.
+- [ ] Add timeouts and output limits.
+- [ ] Add permission checks and audit logging.
+
+**Exit criteria:** the agent can safely inspect and modify a restricted workspace.
+
+## Phase 5 — Persistent memory
+- [ ] Design SQLite schema and migrations.
+- [ ] Persist sessions and messages.
+- [ ] Resume previous sessions.
+- [ ] Store project records and decisions.
+- [ ] Store system inventory snapshots.
+- [ ] Add searchable memory and session summaries.
+- [ ] Recover context after reboot.
+
+**Exit criteria:** Genesis can resume work and accurately distinguish remembered information from current system state.
+
+## Phase 6 — System awareness
+- [ ] Detect CPU, RAM, storage, filesystems, and network.
+- [ ] Inspect packages and systemd services.
+- [ ] Expose structured inventory to the agent.
+- [ ] Compare stored inventory with actual state.
+- [ ] Add resource-aware recommendations.
+
+**Exit criteria:** Genesis can explain the actual state and capabilities of its Linux environment.
+
+## Phase 7 — Controlled system construction
+- [ ] Propose package changes.
+- [ ] Require approval for system modifications.
+- [ ] Install packages through deterministic system tools.
+- [ ] Create and test applications.
+- [ ] Manage systemd services safely.
+- [ ] Record before/after state and operation results.
+- [ ] Define rollback and recovery workflows.
+
+**Exit criteria:** Genesis can build, test, document, and safely recover a small system-level change.
+
+## Phase 8 — Daily-use environment
+- [ ] Support background tasks independent of TUI sessions.
+- [ ] Recover interrupted tasks.
+- [ ] Improve project continuity.
+- [ ] Add health monitoring.
+- [ ] Add user-controlled autonomy levels.
+- [ ] Improve memory retrieval.
+
+**Exit criteria:** Genesis can maintain ongoing projects across sessions and reboots.
+
+## Phase 9 — Graphical environment
+- [ ] Evaluate Wayland compositors.
+- [ ] Define graphical session management.
+- [ ] Build a minimal graphical session.
+- [ ] Create a Genesis dashboard.
+- [ ] Evaluate browser-based access.
+- [ ] Evaluate Sunshine/Moonlight streaming.
+
+**Exit criteria:** a graphical environment is available without removing console and SSH access.
+
+## Phase 10 — Adaptive and reproducible system
+- [ ] Define declarative system state.
+- [ ] Investigate Nix/Guix and OSTree-style deployments.
+- [ ] Investigate Btrfs snapshots.
+- [ ] Create reproducible system profiles.
+- [ ] Add transactional updates and rollback.
+- [ ] Allow the agent to create new capabilities under policy.
+
+**Exit criteria:** system evolution is auditable, reproducible, and recoverable.
+
+## Phase 11 — Physical hardware
+- [ ] Produce a bootable installation image.
+- [ ] Validate UEFI boot.
+- [ ] Test on spare hardware.
+- [ ] Validate physical network, storage, and GPU support.
+- [ ] Document installation and recovery.
+- [ ] Evaluate bare-metal deployment.
+
+**Exit criteria:** Genesis boots on supported physical hardware and retains its memory and user-built environment.
