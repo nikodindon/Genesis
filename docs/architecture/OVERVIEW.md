@@ -13,6 +13,13 @@ The agent must not be required for ordinary system administration. Bash and SSH 
 
 The TUI should be a client of the runtime, not the owner of the runtime. Long-running tasks should be supervised by systemd or a dedicated task manager. tmux is for persistent interactive terminal sessions, not a replacement for service supervision.
 
+First Boot keeps Debian's `getty`. The optional Bash profile hook runs Genesis only
+after local authentication on TTY1, without replacing the shell or affecting SSH.
+Headless OAuth presents the full authorization URL only in a live modal; the callback
+listener binds IPv4 loopback, and the same guest process performs code exchange and
+stores credentials. The Windows host uses a matching loopback SSH forward. See the
+[guest setup and acceptance guide](../development/FIRST_BOOT.md).
+
 ## Privilege boundaries
 
 The model proposes actions. A deterministic policy layer validates them. First Tools supports fixed read-only operations; it grants no privilege and has no model-driven program execution. See the [First Tools](#first-tools) boundary below.

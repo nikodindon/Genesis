@@ -203,7 +203,9 @@ def test_persistent_session_requires_consent_before_replaying_context(tmp_path):
         restarted = build(tmp_path, fake)
         restarted.store = Store(path)
         async with restarted.run_test() as pilot:
-            await pilot.pause()
+            async with asyncio.timeout(3):
+                while restarted.operation:
+                    await pilot.pause(0.02)
             assert restarted.session["title"] == "Long-running project"
             assert "Persist this turn" in transcript(restarted)
             await submit(restarted, pilot, "Continue")

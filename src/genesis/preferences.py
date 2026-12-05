@@ -14,6 +14,7 @@ class Preferences:
     path: Path
     provider: str | None = None
     models: dict[str, str] = field(default_factory=dict)
+    setup_seen: bool = False
 
     @classmethod
     def load(cls, path: Path) -> "Preferences":
@@ -26,6 +27,7 @@ class Preferences:
             raise ValueError("Invalid preferences.")
         if isinstance(value.get("provider"), str):
             prefs.provider = value["provider"]
+        prefs.setup_seen = value.get("setup_seen") is True
         if isinstance(value.get("models"), dict):
             prefs.models = {
                 key: model for key, model in value["models"].items() if isinstance(model, str)
@@ -37,7 +39,14 @@ class Preferences:
         fd, tmp = tempfile.mkstemp(prefix=".selection-", dir=self.path.parent)
         try:
             with os.fdopen(fd, "w", encoding="utf-8") as file:
-                json.dump({"provider": self.provider, "models": self.models}, file)
+                json.dump(
+                    {
+                        "provider": self.provider,
+                        "models": self.models,
+                        "setup_seen": self.setup_seen,
+                    },
+                    file,
+                )
             os.replace(tmp, self.path)
         finally:
             Path(tmp).unlink(missing_ok=True)

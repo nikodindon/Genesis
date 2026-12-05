@@ -2,7 +2,7 @@ param(
     [Parameter(Mandatory=$true)][string]$DiskPath,
     [int]$MemoryMB = 4096,
     [int]$Cpus = 4,
-    [int]$SshHostPort = 2222,
+    [ValidateRange(1,65535)][int]$SshHostPort = 2222,
     [ValidateSet("whpx", "tcg")][string]$Accelerator = "whpx"
 )
 
@@ -10,12 +10,12 @@ $ErrorActionPreference = "Stop"
 if (-not (Get-Command qemu-system-x86_64 -ErrorAction SilentlyContinue)) {
     throw "qemu-system-x86_64 was not found in PATH."
 }
-if (-not (Test-Path $DiskPath)) { throw "Disk not found: $DiskPath" }
+if (-not (Test-Path -LiteralPath $DiskPath -PathType Leaf)) { throw "Disk not found: $DiskPath" }
+$DiskPath = (Resolve-Path -LiteralPath $DiskPath).Path.Replace(',', ',,')
 
 & qemu-system-x86_64 `
   -accel $Accelerator `
   -machine q35 `
-  -cpu max `
   -smp $Cpus `
   -m $MemoryMB `
   -drive "file=$DiskPath,format=qcow2" `

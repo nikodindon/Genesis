@@ -2,6 +2,12 @@
 
 All notable changes to Genesis will be documented here.
 
+## First Boot preparation
+
+- Added an offline-safe first-run provider chooser and `/setup`.
+- Added ephemeral headless OAuth instructions for the Windows browser and a loopback-only SSH tunnel, without changing code exchange or token validation.
+- Added a Debian guest venv installer and optional authenticated TTY1 launch; revised QEMU helpers and documented installation and offline backups. Windows/QEMU acceptance remains pending.
+
 ## First Tools Hardening
 
 - Enabled native tools for the exact `gpt-6.2-sol` catalog entry based on the real Responses recipe of 2026-12-05; explicit catalog declarations override verified evidence.

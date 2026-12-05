@@ -11,7 +11,7 @@ SSH_PORT="${SSH_PORT:-2222}"
 [[ -f "$ISO_PATH" ]] || { echo "ISO not found: $ISO_PATH" >&2; exit 1; }
 
 ACCEL=()
-if [[ -e /dev/kvm ]]; then
+if [[ -r /dev/kvm && -w /dev/kvm ]]; then
   ACCEL=(-enable-kvm -cpu host)
 else
   ACCEL=(-accel tcg -cpu max)
@@ -23,9 +23,9 @@ qemu-system-x86_64 \
   -machine q35 \
   -smp "$CPUS" \
   -m "$MEMORY" \
-  -drive "file=$DISK_PATH,format=qcow2" \
+  -drive "file=${DISK_PATH//,/,,},format=qcow2" \
   -cdrom "$ISO_PATH" \
-  -boot order=d \
+  -boot order=c,once=d \
   -netdev "user,id=net0,hostfwd=tcp:127.0.0.1:$SSH_PORT-:22" \
   -device virtio-net-pci,netdev=net0 \
   -device virtio-vga \

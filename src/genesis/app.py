@@ -3,10 +3,12 @@
 import asyncio
 import os
 import platform
+import re
 import webbrowser
 from collections.abc import Awaitable, Callable
 from pathlib import Path
 from time import perf_counter
+from urllib.parse import parse_qs, urlsplit
 
 import httpx
 from rich.text import Text
@@ -86,6 +88,45 @@ class ToolApproval(Picker):
             yield OptionList(*(Option(Text(label)) for _, label in self.options), id="choices")
 
 
+class HeadlessLogin(ModalScreen[None]):
+    BINDINGS = [("escape", "cancel_login", "Cancel")]
+    CSS = """
+    HeadlessLogin { align: center middle; background: #070d15 80%; }
+    HeadlessLogin Vertical { width: 95%; height: 85%; border: round #35bfc0; padding: 1; }
+    HeadlessLogin VerticalScroll { height: 1fr; }
+    """
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.details = "Starting the loopback listener…"
+        self.deadline: float | None = None
+
+    def compose(self) -> ComposeResult:
+        with Vertical():
+            yield Static(Text("Continue with ChatGPT · Windows browser", style="bold #60ded3"))
+            yield Static(id="oauth-progress")
+            with VerticalScroll(can_focus=True):
+                yield Static(id="oauth-details")
+
+    def on_mount(self) -> None:
+        self.query_one(VerticalScroll).focus()
+        self.set_interval(1, self.update_display)
+        self.update_display()
+
+    def update_display(self) -> None:
+        seconds = max(0, int(self.deadline - perf_counter() + 0.999)) if self.deadline else None
+        progress = (
+            "Preparing authorization"
+            if seconds is None
+            else f"Authorization in progress · callback window: {seconds} s remaining"
+        )
+        self.query_one("#oauth-progress", Static).update(Text(progress + " · Esc / Ctrl+C cancels"))
+        self.query_one("#oauth-details", Static).update(Text(self.details))
+
+    def action_cancel_login(self) -> None:
+        self.app.action_interrupt()
+
+
 class GenesisApp(App[None]):
     TITLE = "GENESIS"
     CSS = """
@@ -120,6 +161,10 @@ class GenesisApp(App[None]):
         executor: Executor | None = None,
         limits: Limits = Limits(),
         coarse_only: bool = False,
+        headless: bool = False,
+        first_setup: bool = False,
+        ssh_user: str = "genesis",
+        ssh_port: int = 2222,
     ) -> None:
         super().__init__()
         self.providers = providers
@@ -137,6 +182,10 @@ class GenesisApp(App[None]):
         self.policy = Policy(workspace=self.executor.workspace is not None)
         self.tool_limits = limits
         self.coarse_only = coarse_only
+        self.headless = headless
+        self.first_setup = first_setup
+        self.ssh_user = ssh_user
+        self.ssh_port = ssh_port
         self.session: dict | None = None
         self.session_count = 0
         self.memory_status = "Opening" if store else "Disabled"
@@ -182,7 +231,40 @@ class GenesisApp(App[None]):
                 self.memory_status = "Unavailable"
                 self._append_transcript(str(error), "bold #ff9a99")
         if not self._leaving_genesis:
+            if self.first_setup:
+                self._show_setup()
+                return
             await self._probe()
+
+    def _show_setup(self) -> None:
+        self.push_screen(
+            Picker(
+                "First Boot · choose an inference provider",
+                [
+                    ("later", "Configure later · keep Genesis offline for now"),
+                    (DEFAULT_PROVIDER, "OpenAI OAuth · Continue with ChatGPT via /login"),
+                    ("litellm", "LiteLLM · requires a configured endpoint"),
+                    ("llama_cpp", "llama-server · requires a configured endpoint"),
+                ],
+            ),
+            self._finish_setup,
+        )
+
+    def _finish_setup(self, choice: str | None) -> None:
+        if choice is None:
+            return
+        self.preferences.setup_seen = True
+        if choice == "later":
+            self._save()
+            self._append_transcript(
+                "Configure later with /setup or /providers; /exit returns to Bash."
+            )
+        elif choice != self.selected:
+            self._switch(choice)
+        else:
+            self.preferences.provider = choice
+            self._save()
+            self._start("Checking provider", self._probe)
 
     def on_resize(self, event: events.Resize) -> None:
         for panel in self.query("#sidebar"):
@@ -394,14 +476,19 @@ class GenesisApp(App[None]):
             require_oauth_extra()
             loop = asyncio.get_running_loop()
 
-            def open_browser(url: str) -> None:
-                if not webbrowser.open(url):
-                    loop.call_soon_threadsafe(self._show_browser_link, url)
+            if self.headless:
+                authorized = await self._headless_login(auth, loop, consent=state["signed_in"])
+            else:
 
-            self._append_transcript(
-                "Continue with ChatGPT in the browser on this machine. Ctrl+C cancels."
-            )
-            if not await auth.login(open_browser, consent=state["signed_in"]):
+                def open_browser(url: str) -> None:
+                    if not webbrowser.open(url):
+                        loop.call_soon_threadsafe(self._show_browser_link, url)
+
+                self._append_transcript(
+                    "Continue with ChatGPT in the browser on this machine. Ctrl+C cancels."
+                )
+                authorized = await auth.login(open_browser, consent=state["signed_in"])
+            if not authorized:
                 raise ProviderError(
                     ErrorKind.CONSENT, "Plan usage not granted. Use /login to try again."
                 )
@@ -410,6 +497,34 @@ class GenesisApp(App[None]):
         )
         if self.selected == DEFAULT_PROVIDER:
             await self._probe()
+
+    async def _headless_login(self, auth, loop, *, consent: bool) -> bool:
+        from genesis.auth.chatgpt import AUTHORIZATION_TIMEOUT
+
+        screen = HeadlessLogin()
+        await self.push_screen(screen)
+
+        def display(url: str) -> None:
+            if self.screen is not screen:
+                return
+            redirect = urlsplit(parse_qs(urlsplit(url).query)["redirect_uri"][0])
+            port = redirect.port
+            screen.details = (
+                f"Callback port: {port}\n\nIn Windows PowerShell, leave this running:\n"
+                f"ssh -N -o ExitOnForwardFailure=yes -p {self.ssh_port} "
+                f"-L 127.0.0.1:{port}:127.0.0.1:{port} {self.ssh_user}@127.0.0.1\n\n"
+                f"Then open this exact URL in the Windows browser:\n{url}"
+            )
+            screen.deadline = perf_counter() + AUTHORIZATION_TIMEOUT
+            screen.update_display()
+
+        try:
+            return await auth.login(
+                lambda url: loop.call_soon_threadsafe(display, url), consent=consent
+            )
+        finally:
+            if self.screen is screen:
+                screen.dismiss()
 
     def _show_browser_link(self, url: str) -> None:
         if not self._leaving_genesis and self.operation == "Signing in":
@@ -833,7 +948,8 @@ class GenesisApp(App[None]):
             self._leave()
         elif message == "/help":
             self._append_transcript(
-                "/help  /login  /logout  /models (F2)  /providers (F3)  /status  /new  /exit\n"
+                "/help  /setup  /login  /logout  /models (F2)  /providers (F3)  /status\n"
+                "/new  /exit\n"
                 "/sessions  /resume [ID]  /rename TITLE  /new [TITLE]  /delete  /export [md|json]\n"
                 "/memory  /remember TEXT  /remember #ID TEXT  /forget ID\n"
                 "/chronicle [add TEXT|export]  /backup\n"
@@ -868,6 +984,8 @@ class GenesisApp(App[None]):
             self._start("Reading inventory", self._inventory)
         elif message == "/models":
             self.action_models()
+        elif message == "/setup":
+            self._show_setup()
         elif message == "/providers":
             self.action_providers()
         elif message == "/login":
@@ -956,10 +1074,24 @@ async def _main(store: Store) -> None:
     except ValueError:
         raise SystemExit("Genesis: invalid tool limits.") from None
     async with httpx.AsyncClient(timeout=httpx.Timeout(60, connect=10), trust_env=False) as client:
+        initial = os.getenv("GENESIS_PROVIDER") or None
+        ssh_user = os.getenv("GENESIS_OAUTH_SSH_USER", "genesis")
+        ssh_port = os.getenv("GENESIS_OAUTH_SSH_PORT", "2222")
+        headless = os.getenv("GENESIS_OAUTH_HEADLESS") == "1"
+        if headless and (
+            not re.fullmatch(r"[a-z_][a-z0-9_-]{0,31}", ssh_user)
+            or not re.fullmatch(r"[0-9]{1,5}", ssh_port)
+            or not 1 <= int(ssh_port) <= 65535
+        ):
+            raise SystemExit("Genesis: invalid headless SSH username or port.")
         await GenesisApp(
             build_providers(client),
             preferences,
-            initial=os.environ.get("GENESIS_PROVIDER"),
+            initial=initial,
+            first_setup=not (initial or preferences.provider or preferences.setup_seen),
+            headless=headless,
+            ssh_user=ssh_user,
+            ssh_port=int(ssh_port) if headless else 2222,
             warning=warning,
             store=store,
             executor=Executor(workspace),

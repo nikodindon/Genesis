@@ -134,11 +134,14 @@ def _callback(target: str, state: str) -> dict[str, str] | None:
     return query
 
 
+AUTHORIZATION_TIMEOUT = 180
+
+
 async def browser_authorization(
     parameters: dict[str, str],
     open_url: Callable[[str], None],
     *,
-    timeout: float = 180,
+    timeout: float = AUTHORIZATION_TIMEOUT,
 ) -> tuple[dict[str, str], str]:
     result: asyncio.Future[dict[str, str]] = asyncio.get_running_loop().create_future()
     connections: set[asyncio.StreamWriter] = set()

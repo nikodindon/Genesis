@@ -8,6 +8,8 @@ Rather than providing a predefined desktop full of applications, Genesis explore
 
 > Start with almost nothing. Build everything together.
 
+**Windows 11 + QEMU:** follow the [First Boot guide](docs/development/FIRST_BOOT.md) for Debian 13, SSH, browserless OAuth, and opt-in TTY1 startup. This procedure has not yet been validated on the Windows host.
+
 **Project status — First Tools preview:** Genesis can perform bounded, read-only Linux observations through native model tool calling and save them in local SQLite. The basic GPT-6 Luna tool round trip was verified live; the full interactive recipe, LAN providers and VM integration remain pending. Genesis cannot write files or launch commands on a model's behalf.
 
 ## Try First Tools on Linux

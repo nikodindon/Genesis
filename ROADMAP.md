@@ -11,6 +11,7 @@ The roadmap describes intended milestones. A checkbox should only be marked comp
 - [ ] Create the first QCOW2 virtual disk.
 - [ ] Install a minimal Debian guest.
 - [ ] Verify persistent VM boot and document the exact host setup.
+- [x] Prepare the Windows First Boot guide, Debian installer, and headless OAuth UI.
 
 **Exit criteria:** Debian boots reliably in QEMU from the Windows host.
 
