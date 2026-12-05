@@ -145,7 +145,7 @@ class Agent:
         )
 
     async def _approve(self, stage: str, name: str, data: dict, timing: dict) -> bool:
-        self.event("confirmation", name, {})
+        self.event(f"confirm {stage}", name, {})
         start = perf_counter()
         try:
             return bool(self.confirm and await self.confirm(stage, name, data))

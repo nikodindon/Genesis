@@ -1,8 +1,8 @@
 """Genesis Awakening: asynchronous terminal client for the runtime."""
 
 import asyncio
+import json
 import os
-import platform
 import re
 import webbrowser
 from collections.abc import Awaitable, Callable
@@ -21,6 +21,7 @@ from textual.widgets import Footer, Input, LoadingIndicator, OptionList, Static
 from textual.widgets.option_list import Option
 from textual.worker import Worker
 
+from genesis.console import local_stats, reply_text, tool_summary
 from genesis.memory.store import StorageError, Store, clean, data_path
 from genesis.preferences import DEFAULT_PROVIDER, Preferences, preferences_path
 from genesis.presentation import terminal_label, terminal_text
@@ -39,7 +40,8 @@ class Picker(ModalScreen[str | None]):
     CSS = """
     Picker { align: center middle; background: #070d15 80%; }
     #picker { width: 70; max-width: 95%; height: auto; max-height: 85%;
-              padding: 1 2; border: round #35bfc0; background: #101f2a; }
+              padding: 1 2; border: round #60ded3; background: #09121b; color: #f0f8ff; }
+    Picker.ascii #picker, Picker.ascii #observation { border: ascii #60ded3; }
     #choices { height: auto; max-height: 18; }
     """
 
@@ -61,6 +63,7 @@ class Picker(ModalScreen[str | None]):
             )
 
     def on_mount(self) -> None:
+        self.set_class(self.app.ascii_console, "ascii")
         options = self.query_one(OptionList)
         options.highlighted = next(
             (i for i, (key, _) in enumerate(self.options) if key == self.current), 0
@@ -93,6 +96,7 @@ class HeadlessLogin(ModalScreen[None]):
     CSS = """
     HeadlessLogin { align: center middle; background: #070d15 80%; }
     HeadlessLogin Vertical { width: 95%; height: 85%; border: round #35bfc0; padding: 1; }
+    HeadlessLogin.ascii Vertical { border: ascii #60ded3; }
     HeadlessLogin VerticalScroll { height: 1fr; }
     """
 
@@ -109,6 +113,7 @@ class HeadlessLogin(ModalScreen[None]):
                 yield Static(id="oauth-details")
 
     def on_mount(self) -> None:
+        self.set_class(self.app.ascii_console, "ascii")
         self.query_one(VerticalScroll).focus()
         self.set_interval(1, self.update_display)
         self.update_display()
@@ -127,6 +132,35 @@ class HeadlessLogin(ModalScreen[None]):
         self.app.action_interrupt()
 
 
+class DetailView(ModalScreen[None]):
+    BINDINGS = [("escape", "close_detail", "Close")]
+    CSS = """
+    DetailView { align: center middle; background: #070d15 80%; }
+    DetailView Vertical { width: 95%; height: 85%; border: round #60ded3;
+                          background: #09121b; color: #f0f8ff; padding: 1; }
+    DetailView.ascii Vertical { border: ascii #60ded3; }
+    DetailView VerticalScroll { height: 1fr; }
+    """
+
+    def __init__(self, title: str, details: str) -> None:
+        super().__init__()
+        self.details = details
+        self.heading = title
+
+    def compose(self) -> ComposeResult:
+        with Vertical():
+            yield Static(Text(self.heading + " | Esc: close", style="bold #60ded3"))
+            with VerticalScroll(can_focus=True):
+                yield Static(Text(terminal_text(self.details)), id="detail-body")
+
+    def on_mount(self) -> None:
+        self.set_class(self.app.ascii_console, "ascii")
+        self.query_one(VerticalScroll).focus()
+
+    def action_close_detail(self) -> None:
+        self.dismiss()
+
+
 class GenesisApp(App[None]):
     TITLE = "GENESIS"
     CSS = """
@@ -135,6 +169,8 @@ class GenesisApp(App[None]):
     #layout { height: 1fr; padding: 0 1; }
     #conversation { width: 1fr; border: round #329c9d; padding: 0 1; }
     #sidebar { width: 30; border: round #345365; padding: 0 1; margin-left: 1; }
+    .ascii #conversation, .ascii #sidebar, .ascii #prompt { border: ascii #60ded3; }
+    .ascii #spinner { visibility: hidden; width: 0; }
     #messages { height: 1fr; scrollbar-gutter: stable; }
     #activity { height: 1; color: #60ded3; }
     #spinner { height: 1; width: 8; display: none; color: #60ded3; }
@@ -147,6 +183,10 @@ class GenesisApp(App[None]):
     BINDINGS = [
         Binding("f2", "models", "Models"),
         Binding("f3", "providers", "Providers"),
+        Binding("f4", "dashboard", "System"),
+        Binding("pageup", "history_page(-1)", "History up", show=False),
+        Binding("pagedown", "history_page(1)", "History down", show=False),
+        Binding("ctrl+end", "follow_history", "Latest", show=False),
         Binding("ctrl+c", "interrupt", "Cancel / Exit", priority=True),
     ]
 
@@ -165,6 +205,7 @@ class GenesisApp(App[None]):
         first_setup: bool = False,
         ssh_user: str = "genesis",
         ssh_port: int = 2222,
+        ascii_console: bool | None = None,
     ) -> None:
         super().__init__()
         self.providers = providers
@@ -186,6 +227,12 @@ class GenesisApp(App[None]):
         self.first_setup = first_setup
         self.ssh_user = ssh_user
         self.ssh_port = ssh_port
+        self.ascii_console = (
+            os.environ.get("TERM") == "linux" if ascii_console is None else ascii_console
+        )
+        self.stats = "Sampling local system…"
+        self._stats_worker: Worker | None = None
+        self._tool_details: list[dict] = []
         self.session: dict | None = None
         self.session_count = 0
         self.memory_status = "Opening" if store else "Disabled"
@@ -199,7 +246,7 @@ class GenesisApp(App[None]):
         self._cancel_generation = False
 
     def compose(self) -> ComposeResult:
-        yield Static("◆  GENESIS   /   FIRST TOOLS", id="brand")
+        yield Static("GENESIS  /  CONSOLE", id="brand")
         with Horizontal(id="layout"):
             with Vertical(id="conversation"):
                 yield Static("CONVERSATION", classes="accent")
@@ -214,6 +261,10 @@ class GenesisApp(App[None]):
         yield Footer()
 
     def on_mount(self) -> None:
+        self.screen.add_class("ascii" if self.ascii_console else "modern")
+        self._status_panel = self.query_one("#status-panel", Static)
+        self._sample_stats()
+        self.set_interval(2, self._sample_stats)
         self.set_interval(1 / 24, self._flush_stream_preview)
         self._display_status()
         self.query_one(Input).focus()
@@ -267,8 +318,33 @@ class GenesisApp(App[None]):
             self._start("Checking provider", self._probe)
 
     def on_resize(self, event: events.Resize) -> None:
-        for panel in self.query("#sidebar"):
-            panel.display = event.size.width >= 78
+        for panel in self.screen_stack[0].query("#sidebar"):
+            panel.display = event.size.width >= 96
+
+    def _sample_stats(self) -> None:
+        if self._stats_worker is None or self._stats_worker.is_finished:
+            self._stats_worker = self.run_worker(self._refresh_stats(), exit_on_error=False)
+
+    async def _refresh_stats(self) -> None:
+        self.stats = await asyncio.to_thread(local_stats)
+        self._status_panel.update(Text(self._status()))
+        if isinstance(self.screen, DetailView) and self.screen.heading == "System dashboard":
+            self.screen.details = self._status()
+            for body in self.screen.query("#detail-body").results(Static):
+                body.update(Text(terminal_text(self.screen.details)))
+
+    def action_dashboard(self) -> None:
+        if len(self.screen_stack) == 1:
+            self.push_screen(DetailView("System dashboard", self._status()))
+
+    def action_history_page(self, direction: int) -> None:
+        if len(self.screen_stack) == 1:
+            messages = self.query_one("#messages", VerticalScroll)
+            messages.scroll_relative(y=direction * messages.size.height, animate=False)
+
+    def action_follow_history(self) -> None:
+        if len(self.screen_stack) == 1:
+            self.query_one("#messages", VerticalScroll).scroll_end(animate=False)
 
     def _status(self) -> str:
         provider = self.entry.label if self.entry else terminal_label(self.selected)
@@ -280,8 +356,7 @@ class GenesisApp(App[None]):
             f"Memory: {self.memory_status}\n"
             f"Session: {terminal_label(self.session['title']) if self.session else '—'}\n"
             f"Saved sessions: {self.session_count if self.session else '—'}\n\n"
-            f"{platform.system()} · {os.cpu_count() or '?'} logical CPUs"
-            + (f"\n\nLAST RESPONSE\n{self.metrics}" if self.metrics else "")
+            f"{self.stats}" + (f"\n\nLAST RESPONSE\n{self.metrics}" if self.metrics else "")
         )
 
     def _display_status(self) -> None:
@@ -289,20 +364,58 @@ class GenesisApp(App[None]):
         self.query_one("#activity", Static).update(Text(self.operation or self.metrics))
         self.query_one("#spinner").display = bool(self.operation)
 
-    def _append_transcript(self, message: str, style: str = "", *, before=None) -> None:
+    def _append_transcript(self, message: str | Text, style: str = "", *, before=None) -> Static:
         messages = self.query_one("#messages", VerticalScroll)
-        messages.mount(
-            Static(Text(terminal_text(message), style=style), classes="entry"), before=before
+        following = messages.is_vertical_scroll_end
+        row = Static(
+            message if isinstance(message, Text) else Text(terminal_text(message), style=style),
+            classes="entry",
         )
-        messages.scroll_end(animate=False)
+        messages.mount(row, before=before)
+        if following:
+            messages.scroll_end(animate=False)
+        return row
 
     def _flush_stream_preview(self) -> None:
         if self._active is not None and self._dirty:
+            messages = self.query_one("#messages", VerticalScroll)
+            following = messages.is_vertical_scroll_end
             self._active.update(
                 Text("Genesis\n", style="bold #60ded3").append("".join(self._parts))
             )
-            self.query_one("#messages", VerticalScroll).scroll_end(animate=False)
+            if following:
+                messages.scroll_end(animate=False)
             self._dirty = False
+
+    def _tool_row(self, item: dict, row: Static | None = None) -> None:
+        self._tool_details.append(item)
+        number = len(self._tool_details)
+        summary = tool_summary(item["result"])
+        text = f"Tool #{number} · {item['name']} · {item['status']} · {item['duration_ms']} ms"
+        if summary:
+            text += " · " + summary
+        if row is not None:
+            row.update(Text(terminal_text(text), style="#60ded3"))
+        else:
+            self._append_transcript(text, "#60ded3", before=self._active)
+
+    def _open_tool(self, argument: str) -> None:
+        index = (
+            int(argument)
+            if re.fullmatch(r"[0-9]{1,6}", argument)
+            else len(self._tool_details)
+            if not argument
+            else 0
+        )
+        if not 1 <= index <= len(self._tool_details):
+            self._append_transcript("No such tool result. Use /tool [number] for a visible tool.")
+            return
+        detail = self._tool_details[index - 1]
+        self.push_screen(
+            DetailView(
+                f"Tool #{index}: {detail['name']}", json.dumps(detail, indent=2, ensure_ascii=True)
+            )
+        )
 
     def _start(self, label: str, operation: Callable[[], Awaitable[None]]) -> None:
         if self.operation:
@@ -585,28 +698,26 @@ class GenesisApp(App[None]):
             if turn is not None:
                 await asyncio.to_thread(self.store.finish, turn, reply, "completed")
 
+        tool_row: Static | None = None
+
         async def record(item: ToolResult) -> None:
+            nonlocal tool_row
             if turn is not None:
                 await asyncio.to_thread(self.store.record_tool, turn, item)
-            confirmation = item.confirmation_ms if item.confirmation_ms is not None else "—"
-            execution = item.execution_ms if item.execution_ms is not None else "—"
-            self._append_transcript(
-                f"Tool · {item.name} {encoded(item.arguments)} · {item.status} · "
-                f"{item.duration_ms} ms total · confirmation {confirmation} ms · "
-                f"execution {execution} ms\n"
-                f"{encoded(item.result)}",
-                "#60ded3",
-                before=self._active,
-            )
+            self._tool_row(vars(item), tool_row)
+            tool_row = None
 
         async def propose(items: tuple[ToolResult, ...]) -> None:
             if turn is not None:
                 await asyncio.to_thread(self.store.propose_tools, turn, items)
 
         def state(status: str, name: str, args: dict) -> None:
-            self._append_transcript(
-                f"Tool · {name} {encoded(args)} · {status}", "#60ded3", before=self._active
-            )
+            nonlocal tool_row
+            label = f"Tool · {name} · {status}"
+            if tool_row is None:
+                tool_row = self._append_transcript(label, "#60ded3", before=self._active)
+            else:
+                tool_row.update(Text(label, style="#60ded3"))
 
         def reset_preview() -> None:
             self._parts.clear()
@@ -661,9 +772,7 @@ class GenesisApp(App[None]):
                     self._shared_context = destination
                 self._shared_turns.update(range(prior_count - sent_count, prior_count + 1))
                 self.memory_status = "SQLite · saved"
-            self._parts = [reply]
-            self._dirty = True
-            self._flush_stream_preview()
+            self._active.update(reply_text("Genesis", reply))
             duration = perf_counter() - start
             self.metrics = f"Total {duration:.2f} s"
             if first is not None:
@@ -759,6 +868,7 @@ class GenesisApp(App[None]):
             )
         )
         self.memory_status = "SQLite · saved"
+        self._tool_details.clear()
         await self.query_one("#messages", VerticalScroll).remove_children()
         self._append_transcript(f"Session: {session['title']}\nID: {session['id']}")
         if len(turns) > 40:
@@ -768,14 +878,12 @@ class GenesisApp(App[None]):
         for turn in turns[-40:]:
             self._append_transcript(f"You\n{turn['prompt']}", "bold")
             for item in turn["tool_calls"]:
-                self._append_transcript(
-                    f"Saved tool · {item['name']} {encoded(item['arguments'])} · "
-                    f"{item['status']} · {item['duration_ms']} ms\n{encoded(item['result'])}",
-                    "#60ded3",
-                )
+                self._tool_row(item)
             label = "" if turn["status"] == "completed" else f" · {turn['status'].upper()}"
+            header = f"Genesis · {turn['provider']} / {turn['model']}{label}"
             self._append_transcript(
-                f"Genesis · {turn['provider']} / {turn['model']}{label}\n{turn['reply']}", "#60ded3"
+                reply_text(header, turn["reply"]) if not label else f"{header}\n{turn['reply']}",
+                "#60ded3",
             )
 
     async def _sessions(self) -> None:
@@ -910,6 +1018,7 @@ class GenesisApp(App[None]):
     def _new(self, answer: str | None = "yes") -> None:
         if answer == "yes":
             self.runtime.new_conversation()
+            self._tool_details.clear()
             self.query_one("#messages", VerticalScroll).remove_children()
             self.metrics = ""
             self._display_status()
@@ -953,13 +1062,16 @@ class GenesisApp(App[None]):
                 "/sessions  /resume [ID]  /rename TITLE  /new [TITLE]  /delete  /export [md|json]\n"
                 "/memory  /remember TEXT  /remember #ID TEXT  /forget ID\n"
                 "/chronicle [add TEXT|export]  /backup\n"
-                "/tools  /permissions  /inventory\n"
+                "/tools  /tool [number]  /permissions  /inventory  F4 System\n"
+                "Page Up/Down browses history; Ctrl+End jumps to the latest entry.\n"
                 "Ctrl+C cancels the active operation or exits when idle."
             )
         elif message == "/status":
             self._append_transcript(self._status().strip())
         elif self.operation:
             self._append_transcript("An operation is running. Use Ctrl+C to cancel it.", "yellow")
+        elif command == "/tool":
+            self._open_tool(argument.strip())
         elif message == "/tools":
             advertised = (
                 {item["name"] for item in self.policy.definitions(coarse_only=self.coarse_only)}
@@ -1092,6 +1204,7 @@ async def _main(store: Store) -> None:
             headless=headless,
             ssh_user=ssh_user,
             ssh_port=int(ssh_port) if headless else 2222,
+            ascii_console={"ascii": True, "unicode": False}.get(os.getenv("GENESIS_CONSOLE", "")),
             warning=warning,
             store=store,
             executor=Executor(workspace),
