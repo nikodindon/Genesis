@@ -1,7 +1,7 @@
-# The Forge — disabled foundation
+# The Forge — sandbox lab, Genesis execution disabled
 
-**This release cannot execute programs.** `/forge`, including `/forge on`, only
-reports unavailability. There is no runner, enable switch, execution approval,
+**Genesis cannot execute programs.** `/forge`, including `/forge on`, only
+reports unavailability. There is no integrated runner, enable switch, execution approval,
 `/runs` journal or model tool for execution. `run_command` remains disabled.
 Observer and Workshop are unchanged; there is no new SQLite migration.
 
@@ -71,11 +71,9 @@ source bundle and locked wheelhouse for the guest architecture/Python, attach
 them as read-only media and use `pip --no-index --find-links` in a guest venv.
 That full application transfer is not implemented by this lab installer.
 
-For future sandbox tests, provision Bubblewrap from verified Debian packages
-and pin the interpreter and seccomp policy separately. The netinst medium used
-here does not include Bubblewrap. Do not mount the laptop's binaries or switch
-to a broader bind mount as a workaround. Keep the offline lab separate from the
-Windows Genesis VM; results are specific to the measured service and guest.
+The netinst medium does not include Bubblewrap. The optional sandbox lab
+transfers two individually pinned Debian packages as described below, not host
+binaries or a shared directory.
 
 ### What the cgroup campaign exercises
 
@@ -124,6 +122,128 @@ slice, or grant Genesis root. A pass in this system service does not establish
 availability in a desktop user session or on Windows/WHPX. It also does not test
 Bubblewrap, seccomp, local network isolation, source races or crash recovery of a
 future runner. An offline VM alone is not evidence of inner network isolation.
+
+## Sandbox fixture campaign
+
+### Acquire and provision
+
+On a Debian-family acquisition machine, verify the ISO using the pinned signer
+and SHA-512 above before extracting `debian-archive-keyring` from it. Use the
+extracted archive keyring (not the CD signing key) with a fresh APT list/cache,
+an explicit `signed-by=` source of `https://deb.debian.org/debian trixie main`,
+architecture `amd64`, and no other sources. `apt-get update` must authenticate
+`InRelease` and the package index. In a separate directory, use `apt-get download`
+with the same options for `bubblewrap:amd64=0.12.0-1~deb13u1` and
+`libseccomp2:amd64=2.6.0-2`. If those versions leave the current archive, use a
+reviewed historical Debian archive and verify the corresponding signed metadata;
+do not disable signature checks or substitute arbitrary binaries. No host package
+installation is needed. The launcher independently checks both pinned SHA-256
+digests before transfer; see `PACKAGES` in `scripts/qemu/forge-qualification.py`.
+
+For example, with `isoinfo`, `dpkg-deb` and `apt-get` already available:
+
+```bash
+set -euo pipefail
+python3 scripts/qemu/forge-qualification.py verify-media "$media/$iso" \
+  --keyring "$media/debian-cd.gpg"
+aptlab=$(mktemp -d "$media/apt.XXXXXX")
+member=$(isoinfo -R -i "$media/$iso" -f | grep '/debian-archive-keyring_.*_all.deb$')
+isoinfo -R -i "$media/$iso" -x "$member" > "$aptlab/key.deb"
+dpkg-deb -x "$aptlab/key.deb" "$aptlab/keys"
+mkdir -p "$aptlab/lists/partial" "$aptlab/cache/archives/partial" "$media/packages"
+key="$aptlab/keys/usr/share/keyrings/debian-archive-keyring.gpg"
+printf 'deb [arch=amd64 signed-by=%s] https://deb.debian.org/debian trixie main\n' \
+  "$key" > "$aptlab/sources.list"
+opts=(-o "Dir::Etc::sourcelist=$aptlab/sources.list" -o Dir::Etc::sourceparts=-
+      -o "Dir::State::lists=$aptlab/lists" -o "Dir::Cache=$aptlab/cache"
+      -o APT::Architecture=amd64 -o "APT::Sandbox::User=$(id -un)")
+apt-get "${opts[@]}" update
+(cd "$media/packages" && apt-get "${opts[@]}" download \
+  'bubblewrap:amd64=0.12.0-1~deb13u1' 'libseccomp2:amd64=2.6.0-2')
+```
+
+Transfer the verified ISO, its verification files and the two `.deb` files to
+the QEMU host. Install with a **new** lab directory. Packages and the small,
+explicit fixture-code bundle travel in the installer initramfs; Debian Installer
+does the package installation inside the guest, offline. Runtime measurements
+boot without the installer. No OAuth, application DB, home or checkout is shared.
+
+```bash
+python3 scripts/qemu/forge-qualification.py install "$lab" "$media/$iso" \
+  --keyring "$media/debian-cd.gpg" --sandbox-packages "$media/packages"
+python3 scripts/qemu/forge-qualification.py measure "$lab" --sandbox
+```
+
+Windows/WHPX: use the same verified packages obtained on a Debian-family system,
+and the PowerShell recipe above with `--sandbox-packages (Join-Path $media 'packages')`
+on `install` and `--sandbox` on `measure`. WHPX remains unverified. Do not reuse
+Day Zero or the daily VM. A missing or failing fixture report is not a pass.
+
+### Architecture and scope
+
+`src/genesis/forge/sandbox.py` refuses to launch outside the expected
+non-root Debian amd64 VM service and checks `NoNewPrivs` and effective capabilities.
+It compares a new manifest from explicit in-memory `.py` bytes and stages them
+privately, exposing them only by read-only mount. A trusted gate blocks until its
+parent verifies cgroup membership and writes a startup byte. Bubblewrap creates
+separate namespaces (including network, user, cgroup and PID); Python is PID 1.
+The mount tree includes only the selected interpreter, its standard library and
+selected loader/shared libraries, read-only sources, and a 1 MiB scratch tmpfs.
+No `/proc`, `/sys`, `/dev`, real home or repository is mounted. The payload sees
+only fixed `TMPDIR` and `LC_ALL` values in its environment, with stdin
+disconnected and separate output pipes.
+Its trusted prelude checks effective no-new-privileges and seccomp filter mode
+before it dispatches `check_python`, `run_python` or `run_tests`. The default-deny
+seccomp filter blocks socket creation and process/thread creation; nested user
+namespaces are disabled separately. There is no shell operation.
+
+Per-run controls: `cpu.max=20000 100000`, a sampled 350,000 µs CPU budget
+(not a hard ceiling), 64 MiB memory, swap zero, eight cgroup tasks, three seconds
+wall time before cleanup, 32 descriptors, 1 MiB per file, and 8 KiB per output
+stream. The result records stdout/stderr separately, status, exit code,
+elapsed time including cleanup, CPU usage, throttling, memory peak and truncation.
+Missing measurements are not zero. Cleanup kills the cgroup, checks that it is
+empty, and removes it. In the crash fixture, an independent parent waits for a
+readiness message, kills the worker with SIGKILL and cleans its scoped cgroup and
+staging directory. This is not a proof of recovery after the guardian or systemd
+dies. Treat output as untrusted; this lab has no provider disclosure path.
+
+The source manifest binds explicit Python dependencies, not the interpreter or
+shared library contents. Production still needs dependency/runtime binding,
+workspace intake with race-safe path handling, stronger recovery qualification,
+and an approval/disclosure journal and mocked provider integration. The lab mount
+does not protect a staged path from a concurrent trusted process of the same UID
+outside Bubblewrap. No qualification is portable by assertion to another guest.
+Hello Forge and The First Correction remain future recipes, not live trials.
+
+### Measured on Debian 13.8 / KVM
+
+The [captured JSON report](evidence/forge-sandbox-debian-13.8-kvm.json) is from
+QEMU 8.2.2/KVM, kernel `6.12.117+deb13-amd64`, CPython 3.13.5
+(`3.13.5-2+deb13u5`), libseccomp `2.6.0-2`, systemd `257.13-1~deb13u1` and
+Bubblewrap 0.12.0 (binary extracted from the authenticated `0.12.0-1~deb13u1`
+package). The passing run used a corrected standalone copy of the disposable
+lab disk, not a clean reinstall of the final revision. An earlier fresh install
+validated offline package transfer and guest boot but rejected the earlier
+Bubblewrap invocation before running any fixture payload. QEMU shut down normally
+after the passing run.
+
+| Check | Result in the captured run |
+|---|---|
+| CPython | Separate stdout/stderr, syntax error, runtime exception and one successful unit test |
+| Isolation | No exposed home, sensitive descriptors or external witness path; source write read-only; kernel prelude checks passed; IPv4, IPv6 and Unix sockets denied while parent listeners were accessible |
+| CPU | 362,382 µs cumulative, 18 throttled periods; sampled cutoff exceeded its 350,000 µs target by 12,382 µs |
+| Memory | 67,108,864-byte peak and one OOM kill; swap limit read back as zero |
+| Scratch and output | Second scratch write returned `ENOSPC`; output limit triggered with truncation; 32-descriptor ceiling read back |
+| Timeout and cancellation | 3,012 ms and 297 ms respectively, including cleanup; both leaves removed |
+| Worker crash | SIGKILL after payload readiness; independent parent removed one active leaf and its staged files |
+| Manifest | Changed source bytes denied before staging |
+
+The four-task denial and sibling survival are from the separate cgroup fixture,
+not an overload test of the sandbox's eight-task leaf. Socket denial was measured
+with the filter in place; this report does not measure namespace-only network
+isolation. Whole-service loss, concurrent workspace writers, runtime replacement,
+and the complete production authorization/disclosure path remain unqualified.
 
 ## What ships
 

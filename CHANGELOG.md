@@ -2,6 +2,10 @@
 
 All notable changes to Genesis will be documented here.
 
+## The Forge sandbox lab
+
+- Add a lab-only CPython launcher with exact-byte staging, a cgroup startup gate, Bubblewrap, seccomp and bounded local results. Extend the Debian lab with pinned package transfer and synthetic probes. No Genesis or provider execution tools are enabled.
+
 ## The Forge cgroup lab
 
 - Add offline Debian netinst automation with signed media verification and a dedicated non-root systemd probe for CPU, memory, task limits and subtree termination. Keep the model runner and Forge activation unavailable.

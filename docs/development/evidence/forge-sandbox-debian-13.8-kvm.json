@@ -1,0 +1,207 @@
+{
+  "controllers": [
+    "cpu",
+    "memory",
+    "pids"
+  ],
+  "debian_version": "13.8",
+  "kernel": "6.12.117+deb13-amd64",
+  "measurements": {
+    "cpu": {
+      "burst_usec": 0,
+      "nice_usec": 0,
+      "nr_bursts": 0,
+      "nr_periods": 16,
+      "nr_throttled": 15,
+      "pass": true,
+      "system_usec": 35847,
+      "throttled_usec": 1181558,
+      "usage_usec": 314877,
+      "user_usec": 279030
+    },
+    "groups_removed": true,
+    "kill": {
+      "members_before": 2,
+      "pass": true
+    },
+    "memory": {
+      "high": 0,
+      "low": 0,
+      "max": 36,
+      "oom": 1,
+      "oom_group_kill": 1,
+      "oom_kill": 2,
+      "pass": true,
+      "peak_bytes": 33554432
+    },
+    "pids": {
+      "max": 1,
+      "pass": true
+    }
+  },
+  "sandbox": {
+    "cases": {
+      "cancel": {
+        "cleanup": "cgroup_removed",
+        "cpu_throttled_periods": 3,
+        "cpu_usec": 71140,
+        "exit_code": -9,
+        "memory_peak_bytes": 4296704,
+        "oom_kill_events": 0,
+        "status": "cancelled",
+        "stderr": "",
+        "stdout": "",
+        "truncated": false,
+        "wall_ms": 297
+      },
+      "cpu": {
+        "cleanup": "cgroup_removed",
+        "cpu_throttled_periods": 18,
+        "cpu_usec": 362382,
+        "exit_code": -9,
+        "memory_peak_bytes": 5177344,
+        "oom_kill_events": 0,
+        "status": "cpu_limit",
+        "stderr": "",
+        "stdout": "",
+        "truncated": false,
+        "wall_ms": 1842
+      },
+      "exception": {
+        "cleanup": "cgroup_removed",
+        "cpu_throttled_periods": 7,
+        "cpu_usec": 150761,
+        "exit_code": 1,
+        "memory_peak_bytes": 6557696,
+        "oom_kill_events": 0,
+        "status": "failed",
+        "stderr": "Traceback (most recent call last):\n  File \"<string>\", line 16, in <module>\n    runpy.run_path(entry, run_name='__main__')\n    ~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"<frozen runpy>\", line 287, in run_path\n  File \"<frozen runpy>\", line 98, in _run_module_code\n  File \"<frozen runpy>\", line 88, in _run_code\n  File \"/sources/main.py\", line 1, in <module>\n    raise ValueError('synthetic exception')\nValueError: synthetic exception\n",
+        "stdout": "",
+        "truncated": false,
+        "wall_ms": 740
+      },
+      "isolation": {
+        "cleanup": "cgroup_removed",
+        "cpu_throttled_periods": 6,
+        "cpu_usec": 121749,
+        "exit_code": 0,
+        "memory_peak_bytes": 5963776,
+        "oom_kill_events": 0,
+        "status": "success",
+        "stderr": "",
+        "stdout": "isolated\n",
+        "truncated": false,
+        "wall_ms": 605
+      },
+      "memory": {
+        "cleanup": "cgroup_removed",
+        "cpu_throttled_periods": 14,
+        "cpu_usec": 292636,
+        "exit_code": 137,
+        "memory_peak_bytes": 67108864,
+        "oom_kill_events": 1,
+        "status": "resource_limit",
+        "stderr": "",
+        "stdout": "",
+        "truncated": false,
+        "wall_ms": 1350
+      },
+      "normal": {
+        "cleanup": "cgroup_removed",
+        "cpu_throttled_periods": 5,
+        "cpu_usec": 118000,
+        "exit_code": 0,
+        "memory_peak_bytes": 5558272,
+        "oom_kill_events": 0,
+        "status": "success",
+        "stderr": "diagnostic\n",
+        "stdout": "hello\n",
+        "truncated": false,
+        "wall_ms": 467
+      },
+      "output": {
+        "cleanup": "cgroup_removed",
+        "cpu_throttled_periods": 4,
+        "cpu_usec": 102383,
+        "exit_code": -9,
+        "memory_peak_bytes": 5357568,
+        "oom_kill_events": 0,
+        "status": "output_limit",
+        "stderr": "",
+        "stdout": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+        "truncated": true,
+        "wall_ms": 441
+      },
+      "scratch": {
+        "cleanup": "cgroup_removed",
+        "cpu_throttled_periods": 4,
+        "cpu_usec": 109878,
+        "exit_code": 0,
+        "memory_peak_bytes": 7266304,
+        "oom_kill_events": 0,
+        "status": "success",
+        "stderr": "",
+        "stdout": "",
+        "truncated": false,
+        "wall_ms": 448
+      },
+      "syntax": {
+        "cleanup": "cgroup_removed",
+        "cpu_throttled_periods": 6,
+        "cpu_usec": 130589,
+        "exit_code": 1,
+        "memory_peak_bytes": 6230016,
+        "oom_kill_events": 0,
+        "status": "failed",
+        "stderr": "Traceback (most recent call last):\n  File \"<string>\", line 14, in <module>\n    compile(stream.read(), entry, 'exec')\n    ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/sources/main.py\", line 1\n    if :\n       ^\nSyntaxError: invalid syntax\n",
+        "stdout": "",
+        "truncated": false,
+        "wall_ms": 636
+      },
+      "timeout": {
+        "cleanup": "cgroup_removed",
+        "cpu_throttled_periods": 4,
+        "cpu_usec": 93782,
+        "exit_code": -9,
+        "memory_peak_bytes": 5312512,
+        "oom_kill_events": 0,
+        "status": "timeout",
+        "stderr": "",
+        "stdout": "",
+        "truncated": false,
+        "wall_ms": 3012
+      },
+      "unittest": {
+        "cleanup": "cgroup_removed",
+        "cpu_throttled_periods": 9,
+        "cpu_usec": 201023,
+        "exit_code": 0,
+        "memory_peak_bytes": 9089024,
+        "oom_kill_events": 0,
+        "status": "success",
+        "stderr": ".\n----------------------------------------------------------------------\nRan 1 test in 0.000s\n\nOK\n",
+        "stdout": "",
+        "truncated": false,
+        "wall_ms": 945
+      }
+    },
+    "crash": {
+      "clean": true,
+      "group_active": true,
+      "groups_removed": 1,
+      "pass": true,
+      "payload_ready": true,
+      "worker_wait_status": 9
+    },
+    "manifest_mismatch_denied": true,
+    "packages": [
+      "libseccomp2=2.6.0-2",
+      "python3.13=3.13.5-2+deb13u5",
+      "systemd=257.13-1~deb13u1",
+      "bubblewrap 0.12.0"
+    ],
+    "pass": true,
+    "python": "3.13.5"
+  },
+  "schema": 1
+}

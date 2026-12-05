@@ -14,9 +14,9 @@ Rather than providing a predefined desktop full of applications, Genesis explore
 
 PowerShell 5.1 users with SSH key authentication can try `scripts/qemu/windows/connect-oauth.ps1`; the owner reports successful sign-in on Windows; cancellation was also verified; effective renewal in the VM remains pending. See the [native console guide](docs/development/CONSOLE.md) and the [Day Zero acceptance checklist](docs/development/DAY_ZERO.md).
 
-**Project status — Forge foundation (disabled):** the owner verified Workshop creation, editing, restore and the transcript hotfix in Debian/QEMU. Forge adds a source manifest and a read-only prerequisite diagnostic, but no program runner or execution tools. Observer remains the default. See [The Builder guide](docs/development/THE_BUILDER.md) and [Forge qualification plan](docs/development/THE_FORGE.md). The verified [Day Zero backup](docs/development/DAY_ZERO.md) remains private and must not be used as the working disk.
+**Project status — Forge sandbox lab (disabled in Genesis):** the owner verified Workshop creation, editing, restore and the transcript hotfix in Debian/QEMU. Genesis exposes no program runner or execution tools. Observer remains the default. See [The Builder guide](docs/development/THE_BUILDER.md) and [Forge qualification plan](docs/development/THE_FORGE.md). The verified [Day Zero backup](docs/development/DAY_ZERO.md) remains private and must not be used as the working disk.
 
-The [automated Forge lab](docs/development/THE_FORGE.md#automated-debian-cgroup-lab) provisions a fresh Debian guest offline and measures cgroups with fixed fixtures. It does not enable Forge or qualify an execution sandbox.
+The [automated Forge lab](docs/development/THE_FORGE.md#automated-debian-cgroup-lab) provisions a fresh Debian guest offline and measures cgroups with fixed fixtures. Its [experimental sandbox](docs/development/THE_FORGE.md#sandbox-fixture-campaign) is lab-only and does not enable execution in Genesis.
 
 ## Try First Tools on Linux
 

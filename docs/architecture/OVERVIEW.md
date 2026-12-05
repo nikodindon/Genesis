@@ -91,11 +91,13 @@ and distinguish a confirmed commit from an unknown disk state.
 ## The Forge (not enabled)
 
 `genesis.forge` defines exact input manifests and a read-only prerequisite
-inventory. It cannot read a workspace for execution, approve or launch a process,
-or change provider tool definitions. Forge requires an independent sandbox and
-external cgroup supervision, an immutable staged copy and separate disclosure
-consent. See [the qualification plan](../development/THE_FORGE.md); the existing
-reader/writer is not an execution sandbox.
+inventory. The experimental launcher is used only by the disposable lab's
+dedicated systemd service with fixed synthetic inputs. It stages the manifest's
+bytes, gates launch on verified cgroup membership, and enters Bubblewrap with
+read-only mounts and a seccomp allowlist. It is not called by Genesis or its
+providers. Workspace intake, authorization, a local run journal, and separate
+disclosure approval are not implemented. See [the lab guide](../development/THE_FORGE.md);
+the existing reader/writer is not an execution sandbox.
 
 ## Future console-first and portable architecture
 
