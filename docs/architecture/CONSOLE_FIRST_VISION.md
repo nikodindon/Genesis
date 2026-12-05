@@ -31,10 +31,10 @@ Proposed configurable assignments, not hardcoded reservations:
 | VT | Example |
 |---|---|
 | tty1 | Genesis Core, conversation, commands |
-| tty2 | Bash / independent recovery |
-| tty3 | Development: editor, Git, tmux |
-| tty4 | Music, Jellyfin, media |
-| tty5 | Nova-Atlas news and radio |
+| tty2 | OpenCode / development, last project |
+| tty3 | Nova-Atlas news and radio |
+| tty4 | Games, on demand |
+| tty5 | Jellyfin / cinema, on demand |
 | tty6 | Monitoring, logs and services |
 
 Keep getty and SSH independent; do not commandeer another user's active VT. Investigate
@@ -44,6 +44,10 @@ for interactive sessions. A future narrow VT broker must authenticate the local 
 allow only intended actions and targets, and never expose generic sudo, arbitrary
 commands or unrestricted device access to the agent. Windows Alt+F4 closes QEMU;
 owner verified sudo chvt from SSH as a manual alternative, not a model tool.
+
+The proposed **Genesis Workspace Manager** and **Genesis Sentinel** are detailed in
+[Workspace and Sentinel](WORKSPACE_AND_SENTINEL.md). Bash remains accessible from
+workspaces and independent SSH; assignments are configurable.
 
 ## Applications that grow with use
 
