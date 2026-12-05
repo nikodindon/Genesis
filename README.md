@@ -68,7 +68,7 @@ saved-context consent rule. See [the security boundaries](docs/architecture/OVER
 
 **Console first · Keyboard first · Local first · AI native · Graphics on demand.**
 
-Genesis aims to support daily work through TTYs, optional local models, Nova-Atlas news and radio, Jellyfin/music, direct DRM/KMS games and video, and optional graphical sessions. After QEMU qualification, a persistent external USB installation is planned before any internal SSD migration. See [the console-first and portable vision](docs/architecture/CONSOLE_FIRST_VISION.md) and [roadmap](ROADMAP.md). These are future experiments, not shipped features.
+Genesis aims to support daily work through TTYs, optional local models, Nova-Atlas news and radio, Jellyfin/music, direct DRM/KMS games and video, and optional graphical sessions. After QEMU qualification, a persistent external USB installation is planned before any internal SSD migration. The planned [Genesis Workspace Manager and Genesis Sentinel](docs/architecture/WORKSPACE_AND_SENTINEL.md) restore keyboard-first workspaces and provide live system monitoring. See [the console-first and portable vision](docs/architecture/CONSOLE_FIRST_VISION.md) and [roadmap](ROADMAP.md). These are future experiments, not shipped features.
 
 ## Initial architecture
 
