@@ -24,6 +24,7 @@ from textual.widgets.option_list import Option
 from textual.worker import Worker
 
 from genesis.console import local_stats, reply_text, tool_summary
+from genesis.forge import DISABLED_MESSAGE
 from genesis.memory.store import StorageError, Store, clean, data_path
 from genesis.preferences import DEFAULT_PROVIDER, Preferences, preferences_path
 from genesis.presentation import terminal_label, terminal_text
@@ -1152,6 +1153,7 @@ class GenesisApp(App[None]):
                 "/chronicle [add TEXT|export]  /backup\n"
                 "/tools  /tool [number]  /permissions  /inventory  F4 System\n"
                 "/workspace  /builder on|off  /changes  /restore ID\n"
+                "/forge (availability only)\n"
                 "Page Up/Down browses history; Ctrl+End jumps to the latest entry.\n"
                 "Ctrl+C cancels the active operation or exits when idle."
             )
@@ -1168,6 +1170,8 @@ class GenesisApp(App[None]):
                 f"Mode: {'Builder (approved writes only)' if self.policy.builder else 'Observer'}\n"
                 f"Active: {active.path if active else 'None'}\nWorkshop candidate: {candidate}"
             )
+        elif command == "/forge":
+            self._append_transcript(DISABLED_MESSAGE, "yellow")
         elif message == "/builder off":
             self.executor = self.observer_executor
             self.policy = Policy(workspace=self.executor.workspace is not None)
