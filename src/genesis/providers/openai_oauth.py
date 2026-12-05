@@ -60,12 +60,20 @@ def _failure(body: dict, status: int | None = None) -> ProviderError:
     )
 
 
-def _tool_capability(item: dict) -> bool | None:
+# Exact model IDs; evidence from the official plan Responses round-trip recipe.
+VERIFIED_TOOLS = {
+    "gpt-6-luna": "live Responses recipe, 2026-12-05, Genesis 501ced8",
+    "gpt-6.2-sol": "live Responses recipe, 2026-12-05, Genesis 501ced8",
+}
+
+
+def _tool_capability(item: dict) -> dict:
     advertised = item.get("supports_function_calling")
     if isinstance(advertised, bool):
-        return advertised
-    # This exact catalog entry was verified on the official plan Responses endpoint.
-    return True if item["slug"] == "gpt-6-luna" else None
+        return {"tools": advertised, "tool_evidence": "provider catalog"}
+    if evidence := VERIFIED_TOOLS.get(item["slug"]):
+        return {"tools": True, "tool_evidence": evidence}
+    return {}
 
 
 class OpenAIOAuth:
@@ -99,7 +107,7 @@ class OpenAIOAuth:
                 name
                 if isinstance(name := item.get("display_name"), str) and name
                 else item["slug"],
-                tools=_tool_capability(item),
+                **_tool_capability(item),
             )
             for item in catalog
             if isinstance(item, dict)

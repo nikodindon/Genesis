@@ -69,6 +69,7 @@ The roadmap describes intended milestones. A checkbox should only be marked comp
 - [x] Define typed tool schemas, permission checks, timeouts, output limits, and structured logging.
 - [x] Add opt-in, sandboxed workspace reads and read-only system inspection.
 - [x] Verify a live native tool call and continuation with GPT-6 Luna.
+- [x] Verify GPT-6.2 Sol with standard capability selection and preserve cancelled calls.
 - [ ] Complete the interactive First Tools recipe and live LiteLLM / llama-server checks.
 - [ ] Evaluate write and command isolation in QEMU; both capabilities stay disabled on the laptop.
 

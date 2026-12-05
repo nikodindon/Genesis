@@ -39,6 +39,8 @@ class ToolResult:
     status: str
     result: dict
     duration_ms: int
+    confirmation_ms: int | None = None
+    execution_ms: int | None = None
 
 
 Confirm = Callable[[str, str, dict], Awaitable[bool]]
@@ -53,11 +55,46 @@ class Agent:
     confirm: Confirm | None = None
     event: Callable[[str, str, dict], None] = lambda *_: None
     record: Callable[[ToolResult], Awaitable[None]] | None = None
+    propose: Callable[[tuple[ToolResult, ...]], Awaitable[None]] | None = None
+
+    async def propose_batch(self, calls: tuple[ToolCall, ...]) -> None:
+        if self.propose:
+            items = tuple(
+                ToolResult(call.id, safe_name(call), {}, "proposed", {}, 0) for call in calls
+            )
+            journal = asyncio.create_task(self.propose(items))
+            try:
+                await asyncio.shield(journal)
+            except asyncio.CancelledError:
+                await journal
+                raise
 
     async def handle(self, call: ToolCall, advertised: set[str], budget: int) -> ToolResult:
         start = perf_counter()
+        timing: dict[str, int] = {}
+        try:
+            item = await self._handle(call, advertised, budget, start, timing)
+        except asyncio.CancelledError:
+            if self.record:
+                await self.record(
+                    ToolResult(
+                        call.id,
+                        safe_name(call),
+                        {},
+                        "cancelled",
+                        {},
+                        round((perf_counter() - start) * 1000),
+                        **timing,
+                    )
+                )
+            raise
+        if self.record:
+            await self.record(item)
+        return item
+
+    async def _handle(self, call, advertised, budget, start, timing) -> ToolResult:
         args: dict = {}
-        name = call.name if call.name in SPECS else "unknown_tool"
+        name = safe_name(call)
         spec = SPECS.get(call.name)
         status, result = "denied", {"error": "Tool unavailable or not authorized"}
         if spec and call.name in advertised:
@@ -72,12 +109,17 @@ class Agent:
             else:
                 self.event("waiting", name, args)
                 needs_confirmation = self.policy.availability(name).startswith("confirmation")
-                if not needs_confirmation or await self._approve("read", name, args):
+                if not needs_confirmation or await self._approve("read", name, args, timing):
                     await asyncio.sleep(0)
                     self.event("running", name, args)
                     try:
-                        async with asyncio.timeout(self.limits.tool_seconds):
-                            result = scrub(await self.executor.execute(name, raw))
+                        execution = perf_counter()
+                        try:
+                            async with asyncio.timeout(self.limits.tool_seconds):
+                                observation = await self.executor.execute(name, raw)
+                        finally:
+                            timing["execution_ms"] = round((perf_counter() - execution) * 1000)
+                        result = scrub(observation)
                         status = "success"
                     except TimeoutError:
                         status, result = "timeout", {"error": "Tool deadline exceeded"}
@@ -88,20 +130,33 @@ class Agent:
                     if (
                         status == "success"
                         and needs_confirmation
-                        and not await self._approve("share", name, result)
+                        and not await self._approve("share", name, result, timing)
                     ):
                         status, result = "denied", {"error": "Result not approved for sharing"}
         result = {"status": status, "untrusted_data": result}
-        item = ToolResult(
-            call.id, name, args, status, result, round((perf_counter() - start) * 1000)
+        return ToolResult(
+            call.id,
+            name,
+            args if status == "success" else {},
+            status,
+            result,
+            round((perf_counter() - start) * 1000),
+            **timing,
         )
-        if self.record:
-            await self.record(item)
-        return item
 
-    async def _approve(self, stage: str, name: str, data: dict) -> bool:
+    async def _approve(self, stage: str, name: str, data: dict, timing: dict) -> bool:
         self.event("confirmation", name, {})
-        return bool(self.confirm and await self.confirm(stage, name, data))
+        start = perf_counter()
+        try:
+            return bool(self.confirm and await self.confirm(stage, name, data))
+        finally:
+            timing["confirmation_ms"] = timing.get("confirmation_ms", 0) + round(
+                (perf_counter() - start) * 1000
+            )
+
+
+def safe_name(call: ToolCall) -> str:
+    return call.name if call.name in SPECS else "unknown_tool"
 
 
 def call_ids(calls: tuple[ToolCall, ...], seen: set[str]) -> set[str]:

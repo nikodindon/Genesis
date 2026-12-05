@@ -130,6 +130,7 @@ class Runtime:
                         raise ProviderError(ErrorKind.INCOMPLETE, "Tool output budget exhausted.")
                     remaining -= replay_size
                     seen.update(ids)
+                    await agent.propose_batch(completion.calls)
                     outputs, calls = [], []
                     for call in completion.calls:
                         await asyncio.sleep(

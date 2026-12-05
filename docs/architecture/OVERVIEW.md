@@ -47,6 +47,15 @@ The runtime builds a bounded suffix of completed turns, independently of the ful
 
 ## First Tools
 
+Hardening adds an exact-ID evidence table (live Responses, 2026-12-05, recipe at
+`501ced8`), below explicit positive or negative provider metadata in precedence.
+Unknown capability means chat only. A future `/probe` can supply new evidence using
+an inert function, without changing user policy. Schema v5 adds the proposal and
+timing columns without rewriting old rows. Accepted batches are journaled before
+dispatch; interrupted processes may leave a `proposed` row. Confirmation and execution
+durations are nullable and distinct from total handler time. Denied/cancelled calls
+contain no arguments or observations.
+
 - `tools/registry.py` and `schema.py` advertise a closed set of functions and reject unknown fields, duplicate keys and invalid paths. `policy.py` determines availability and permissions independently of the model. `agent.py` checks calls and approvals; `executor.py` dispatches only fixed readers. `runtime.py` owns bounded continuation and cancellation; neither providers nor Textual can bypass the policy through generated text.
 - Responses groups functions under `genesis`, with `store: false` and `stream: true`. It checks argument deltas against the completed output, returns native `function_call_output` items, and keeps any opaque reasoning continuation items only in the current turn. Chat Completions assembles argument fragments by index, requires a `tool_calls` finish plus `[DONE]`, and returns native `tool` messages. Duplicate call IDs abort a batch before dispatch. Unsupported models get no tool definitions. No provider data can register a tool.
 - Only coarse system and root-filesystem facts go out automatically. All other reads need two one-time approvals: one for local access, another for disclosure and transcript storage. Refusal of disclosure discards the observation. Scrubbing known credential patterns is a precaution, not a data-loss prevention guarantee. Results are untrusted observations, rendered as plain text and segregated in tool messages; they can still influence a model's reply, but cannot change policy or approve another operation.

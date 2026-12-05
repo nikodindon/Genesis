@@ -6,7 +6,20 @@ import pytest
 
 from genesis.providers.base import Completed, ErrorKind, Message, ProviderError, Request, TextDelta
 from genesis.providers.chat_completions import ChatCompletions
-from genesis.providers.openai_oauth import OpenAIOAuth
+from genesis.providers.openai_oauth import OpenAIOAuth, _tool_capability
+
+
+def test_exact_verified_tools_and_catalog_precedence():
+    sol = {"slug": "gpt-6.2-sol"}
+    assert _tool_capability(sol)["tools"] is True
+    assert "2026-12-05" in _tool_capability(sol)["tool_evidence"]
+    assert _tool_capability(dict(sol, supports_function_calling=False))["tools"] is False
+    assert _tool_capability({"slug": "gpt-6.2-other"}) == {}
+    assert _tool_capability({"slug": "other", "supports_function_calling": True}) == {
+        "tools": True,
+        "tool_evidence": "provider catalog",
+    }
+
 
 REQUEST = Request("listed", (Message("user", "Hello"),))
 

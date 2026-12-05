@@ -49,6 +49,11 @@ MIGRATIONS = (
            status TEXT NOT NULL, result TEXT NOT NULL, duration_ms INTEGER NOT NULL,
            recorded_at TEXT NOT NULL, UNIQUE(generation_id, call_id))""",
     ),
+    (
+        "ALTER TABLE tool_calls ADD COLUMN proposed_at TEXT",
+        "ALTER TABLE tool_calls ADD COLUMN confirmation_ms INTEGER",
+        "ALTER TABLE tool_calls ADD COLUMN execution_ms INTEGER",
+    ),
 )
 
 

@@ -13,7 +13,7 @@ Rather than providing a predefined desktop full of applications, Genesis explore
 ## Try First Tools on Linux
 
 Close older Genesis instances before upgrading a store; optionally run `/backup` first.
-First Tools migrates existing stores to schema v4 on startup. To try the narrow profile
+First Tools migrates existing stores to schema v5 on startup. To try the narrow profile
 with an isolated session database and preferences (reuses the existing OAuth login):
 
 ```bash
@@ -34,7 +34,7 @@ and `/export json` includes tool calls and results.
 - `list_files` and `read_file` additionally require `GENESIS_WORKSPACE` pointing to a dedicated owner-only directory and a working `/usr/bin/bwrap`. Use synthetic or intentionally shareable files only. Reads are limited to `.txt`, `.md`, `.rst` and `.csv`; the text preview is at most 2 KiB. No links or special files are followed. A sandbox startup failure disables both tools.
 - `write_file` and `run_command` are reserved names, unreachable by the model. There is no shell, write or root mode. Don’t run Genesis as root.
 
-OpenAI OAuth uses native Responses with GPT-6 Luna verified live; other models need an
+OpenAI OAuth uses native Responses with GPT-6 Luna and GPT-6.2 Sol verified live; other models need an
 explicit capability from the catalog. For LiteLLM and llama-server, Genesis accepts
 explicit function-calling metadata or a comma-separated model list in
 `GENESIS_LITELLM_TOOL_MODELS` / `GENESIS_LLAMA_CPP_TOOL_MODELS`. Only list exact model IDs

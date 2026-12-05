@@ -2,6 +2,11 @@
 
 All notable changes to Genesis will be documented here.
 
+## First Tools Hardening
+
+- Enabled native tools for the exact `gpt-6.2-sol` catalog entry based on the real Responses recipe of 2026-12-05; explicit catalog declarations override verified evidence.
+- SQLite v5 journals the accepted batch before dispatch, with metadata only. Cancelled and unstarted calls remain visible without arguments or observations, and confirmation and execution times are recorded separately where measured.
+
 ## Unreleased — First Tools preview
 
 - Added bounded, provider-neutral native tool calling, deterministic read-only policy and two separate approvals for detailed reads and disclosure.

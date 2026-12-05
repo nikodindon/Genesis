@@ -354,6 +354,19 @@ def test_v3_migration_and_linked_tool_persistence(tmp_path):
         assert db.execute("SELECT count(*) FROM tool_calls").fetchone() == (0,)
 
 
+def test_unstarted_batch_member_is_cancelled_without_data(tmp_path):
+    store = Store(tmp_path)
+    store.initialize()
+    session, _ = store.resume()
+    turn = store.begin(session["id"], "fixture", "test", "m")
+    store.propose_tools(turn, (ToolResult("next", "read_file", {}, "proposed", {}, 0),))
+    store.finish(turn, "", "cancelled")
+    (item,) = store.resume()[1][0]["tool_calls"]
+    assert item["status"] == "cancelled" and item["proposed_at"]
+    assert item["arguments"] == item["result"] == {}
+    assert item["confirmation_ms"] is item["execution_ms"] is None
+
+
 def test_tui_confirmation_cancel_and_restore_without_reexecution(tmp_path):
     async def run():
         provider, executor = Scripted((call(name="network_info"),)), Reader()
@@ -380,6 +393,10 @@ def test_tui_confirmation_cancel_and_restore_without_reexecution(tmp_path):
             await pilot.press("ctrl+c")
             await pilot.pause(0.15)
             assert not app.operation and not executor.calls
+            cancelled = store.resume()[1][-1]["tool_calls"][0]
+            assert cancelled["status"] == "cancelled" and cancelled["proposed_at"]
+            assert cancelled["confirmation_ms"] is not None and cancelled["execution_ms"] is None
+            assert cancelled["arguments"] == cancelled["result"] == {}
             await send(app, pilot, "Observe")
             await pilot.press("down", "enter")
             await pilot.pause(0.15)

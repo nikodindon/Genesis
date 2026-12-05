@@ -287,6 +287,11 @@ class Store:
                 "UPDATE sessions SET updated_at=? WHERE id=?",
                 (at, turn.session_id),
             )
+            db.execute(
+                "UPDATE tool_calls SET status=?, recorded_at=? WHERE generation_id=? "
+                "AND status='proposed'",
+                ("cancelled" if status == "cancelled" else "failed", at, turn.generation_id),
+            )
             if status == "completed":
                 provider, model = db.execute(
                     f"SELECT provider,model FROM turns WHERE {target}", identity
@@ -426,44 +431,60 @@ class Store:
 
     def record_tool(self, turn: Generation, item) -> None:
         with self._db(write=True) as db:
-            at = now()
-            cursor = db.execute(
-                """INSERT INTO tool_calls(generation_id,call_id,name,arguments,status,result,
-                   duration_ms,recorded_at) SELECT generation_id,?,?,?,?,?,?,? FROM turns
+            self._record_tool(db, turn, item)
+
+    def propose_tools(self, turn: Generation, items) -> None:
+        with self._db(write=True) as db:
+            for item in items:
+                self._record_tool(db, turn, item)
+
+    def _record_tool(self, db, turn, item) -> None:
+        at = now()
+        cursor = db.execute(
+            """INSERT INTO tool_calls(generation_id,call_id,name,arguments,status,result,
+                   duration_ms,recorded_at,proposed_at,confirmation_ms,execution_ms)
+                   SELECT generation_id,?,?,?,?,?,?,?,?,?,? FROM turns
                    WHERE id=? AND session_id=? AND generation_id=? AND status='interrupted'
-                   AND finished_at IS NULL""",
+                   AND finished_at IS NULL ON CONFLICT(generation_id,call_id) DO UPDATE SET
+                   status=excluded.status, arguments=excluded.arguments, result=excluded.result,
+                   duration_ms=excluded.duration_ms, recorded_at=excluded.recorded_at,
+                   confirmation_ms=excluded.confirmation_ms, execution_ms=excluded.execution_ms
+                   WHERE tool_calls.status='proposed' AND excluded.status<>'proposed'""",
+            (
+                item.id,
+                item.name,
+                json.dumps(item.arguments),
+                item.status,
+                json.dumps(item.result),
+                item.duration_ms,
+                at,
+                at if item.status == "proposed" else None,
+                item.confirmation_ms,
+                item.execution_ms,
+                turn.turn_id,
+                turn.session_id,
+                turn.generation_id,
+            ),
+        )
+        if cursor.rowcount != 1:
+            raise ObsoleteGeneration("Tool result belongs to an obsolete generation.")
+        if item.status == "success" and item.name in {"system_info", "disk_info"}:
+            db.execute(
+                "INSERT INTO records(kind,title,body,recorded_at,source) "
+                "VALUES ('system_inventory',?,?,?,?)",
                 (
-                    item.id,
                     item.name,
-                    json.dumps(item.arguments),
-                    item.status,
-                    json.dumps(item.result),
-                    item.duration_ms,
+                    json.dumps(item.result["untrusted_data"]),
                     at,
-                    turn.turn_id,
-                    turn.session_id,
-                    turn.generation_id,
+                    "Genesis First Tools",
                 ),
             )
-            if cursor.rowcount != 1:
-                raise ObsoleteGeneration("Tool result belongs to an obsolete generation.")
-            if item.status == "success" and item.name in {"system_info", "disk_info"}:
-                db.execute(
-                    "INSERT INTO records(kind,title,body,recorded_at,source) "
-                    "VALUES ('system_inventory',?,?,?,?)",
-                    (
-                        item.name,
-                        json.dumps(item.result["untrusted_data"]),
-                        at,
-                        "Genesis First Tools",
-                    ),
-                )
-                self._event(
-                    db,
-                    "first_inventory",
-                    "First local system inventory recorded.",
-                    key="first_inventory",
-                )
+            self._event(
+                db,
+                "first_inventory",
+                "First local system inventory recorded.",
+                key="first_inventory",
+            )
 
     def inventory(self) -> list[dict]:
         with self._db() as db:

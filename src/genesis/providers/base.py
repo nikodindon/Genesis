@@ -34,6 +34,7 @@ class ModelInfo:
     name: str
     streaming: bool = True
     tools: bool | None = None  # Unknown unless explicitly advertised/verified.
+    tool_evidence: str = "unknown"
 
 
 @dataclass(frozen=True)

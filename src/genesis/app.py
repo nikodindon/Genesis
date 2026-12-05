@@ -473,12 +473,20 @@ class GenesisApp(App[None]):
         async def record(item: ToolResult) -> None:
             if turn is not None:
                 await asyncio.to_thread(self.store.record_tool, turn, item)
+            confirmation = item.confirmation_ms if item.confirmation_ms is not None else "—"
+            execution = item.execution_ms if item.execution_ms is not None else "—"
             self._append_transcript(
                 f"Tool · {item.name} {encoded(item.arguments)} · {item.status} · "
-                f"{item.duration_ms} ms\n{encoded(item.result)}",
+                f"{item.duration_ms} ms total · confirmation {confirmation} ms · "
+                f"execution {execution} ms\n"
+                f"{encoded(item.result)}",
                 "#60ded3",
                 before=self._active,
             )
+
+        async def propose(items: tuple[ToolResult, ...]) -> None:
+            if turn is not None:
+                await asyncio.to_thread(self.store.propose_tools, turn, items)
 
         def state(status: str, name: str, args: dict) -> None:
             self._append_transcript(
@@ -507,6 +515,7 @@ class GenesisApp(App[None]):
                     confirm=self._confirm_tool,
                     event=state,
                     record=record,
+                    propose=propose,
                 )
                 if self.model.tools is True
                 else None,
