@@ -4,6 +4,38 @@ Le boot WHPX, SSH, OAuth manuel et un tour Luna avec deux outils ont été obser
 sur Windows 11 / QEMU 11.1.0 / Debian 13.8. Les étapes ci-dessous ne sont pas déclarées
 réussies tant qu'elles n'ont pas été rejouées sur la VM après mise à jour.
 
+## Résultat historique — 5 décembre 2026
+
+Le propriétaire a confirmé la création de `Genesis-Day-Zero-2026-12-05.qcow2`
+à 15h37 (heure française), après la recette QEMU. Le disque autonome QCOW2
+(30 Gio virtuels, 2 690 777 088 octets réels, soit 2,51 Gio) et sa copie
+ont tous deux passé `qemu-img check` sans erreur. 8,35 % des clusters sont alloués.
+Une empreinte SHA256 a été calculée et doit être conservée avec la sauvegarde privée.
+Le fichier n'est pas distribué ; le contrôle QCOW2 n'est pas un test de restauration.
+
+Résultats rapportés par le propriétaire :
+- SSH par clé, assistant OAuth Windows et annulation sur profil distinct sans
+  perdre le profil principal ; Luna et Sol avec outils natifs, SQLite restauré.
+- Bubblewrap en lecture PASS ; TTY1–6 et SSH indépendants ; autostart après login,
+  sans autologin ; redémarrage propre réussi.
+- Console 1920x1080, 160x45 cellules, TerminusBold 24x12, Lat15 UTF-8.
+  Mode GRUB `video=Virtual-1:1920x1080` proposé puis résultat Full HD confirmé.
+- Correctif de sortie `4396ea3` validé visuellement en QEMU ; 66 tests et Ruff
+  réussis selon le rapport d'OpenCode. Des losanges subsistent dans certains widgets.
+- `/permissions` confirme « No writes or commands ».
+- Renouvellement OAuth demandé trop tôt, refus normal, profil toujours connecté ;
+  renouvellement effectif dans la VM encore à observer (déjà réussi sur Linux).
+- Pas de restauration démarrée ni de vérification des deux fournisseurs LAN.
+  Le test indépendant de désactivation du marqueur et le résultat exact de
+  `/backup` SQLite ne sont pas explicitement rapportés.
+
+**Day Zero : sauvegarde structurellement vérifiée.** Garder cette image hors Git,
+privée, idéalement chiffrée, et ne jamais la démarrer en parallèle d'un clone
+utilisant les mêmes credentials. The Builder doit travailler sur un disque
+distinct et une identité OAuth indépendante si nécessaire, sans modifier l'archive.
+
+## Recette reproductible
+
 1. Démarrer `run-vm.ps1` sans ISO (WHPX par défaut). Confirmer la connexion SSH
    et conserver un shell administratif indépendant avant tout changement TTY.
 2. Mettre à jour la VM (`git pull --ff-only origin main` dans `~/Genesis` et
