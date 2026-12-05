@@ -39,11 +39,17 @@ The roadmap describes intended milestones. A checkbox should only be marked comp
 
 ## Phase 3 — LLM provider integration
 - [ ] Define provider configuration.
+- [ ] Define a shared streaming provider interface and normalized errors.
+- [ ] Implement official Sign in with ChatGPT OAuth for self-hosted VMs, secure credential storage, refresh and logout.
+- [ ] Discover eligible models from the authenticated account and expose a model picker (GPT-6 Luna if available).
+- [ ] Implement OpenAI Responses streaming for ChatGPT plan usage; validate completed streams and handle quota/consent errors.
 - [ ] Implement OpenAI-compatible chat client.
 - [ ] Connect to LiteLLM.
 - [ ] Support model aliases and streaming.
 - [ ] Handle network errors, rate limits, and unavailable models.
-- [ ] Add llama.cpp compatibility.
+- [ ] Add direct llama-server compatibility for local and LAN endpoints.
+- [ ] Add explicit provider switching without losing local conversation history.
+- [ ] Test all three backends with mocked responses and separately with real credentials/endpoints; never silently fall back to billed API usage.
 - [ ] Keep credentials out of source control.
 
 **Exit criteria:** Genesis can conduct a real conversation through a configurable provider.
