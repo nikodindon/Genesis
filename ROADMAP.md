@@ -115,17 +115,34 @@ The roadmap describes intended milestones. A checkbox should only be marked comp
 
 **Exit criteria:** Genesis can build, test, document, and safely recover a small system-level change.
 
-## Phase 8 — Daily-use environment
+## Phase 7B — The Builder acceptance / Day Zero gate
+- [ ] Complete First Boot Polish acceptance and preserve an offline private Day Zero backup before enabling writes or commands.
+- [ ] Qualify workspace writes and bounded command execution separately on a disposable VM copy; enforce approval, confinement, cancellation, audit and rollback.
+
+## Phase 8 — Daily-use environment / Console Workspace
 - [ ] Support background tasks independent of TUI sessions.
 - [ ] Recover interrupted tasks.
 - [ ] Improve project continuity.
 - [ ] Add health monitoring.
 - [ ] Add user-controlled autonomy levels.
 - [ ] Improve memory retrieval.
+- [ ] Evaluate configurable TTY workspaces, keyboard palette, clipboard and notifications without compromising getty or SSH.
+- [ ] Build a read-only Nova-Atlas Textual client against its V2 public API; add radio playback separately.
+- [ ] Evaluate Jellyfin/music playback, development tools, documents and console web clients.
+- [ ] Run a Daily Driver Challenge and prioritize observed friction.
+- [ ] Qualify local/LAN inference, offline mode, quantized models and resource budgets; optional local STT/TTS with push-to-talk.
 
 **Exit criteria:** Genesis can maintain ongoing projects across sessions and reboots.
 
-## Phase 9 — Graphical environment
+## Phase 8B — Direct Graphics (QEMU first)
+- [ ] Use a disposable Day Zero copy; inventory DRM/KMS, SDL, Mesa, audio and active seat capabilities.
+- [ ] Test text games, SDL2 KMSDRM demo, Chocolate Doom/Freedoom, MPV DRM and RetroArch KMS; record success or limitations separately.
+- [ ] Test legal DOS emulation, keyboard/gamepad, audio, frame pacing, VT recovery and SSH access without X11/Wayland.
+- [ ] Qualify device permissions without root games or broad device access; keep optional graphics fallback.
+
+**Exit criteria:** at least one direct graphics application and video/audio path tested, or explicit documented VM limitations and physical follow-up; no desktop required for ordinary use.
+
+## Phase 9 — Graphical environment on demand
 - [ ] Evaluate Wayland compositors.
 - [ ] Define graphical session management.
 - [ ] Build a minimal graphical session.
@@ -145,7 +162,17 @@ The roadmap describes intended milestones. A checkbox should only be marked comp
 
 **Exit criteria:** system evolution is auditable, reproducible, and recoverable.
 
-## Phase 11 — Physical hardware
+## Phase 11A — Genesis Portable (before internal installation)
+- [ ] Compare Debian Live encrypted persistence with a full external USB SSD installation.
+- [ ] Build a fresh reproducible image, without credentials, and test UEFI/OVMF boot and persistent updates in QEMU on a separate disk.
+- [ ] Review external-only GPT/EFI/root layout, encryption, Secure Boot and recovery; verify target identity and protect internal Windows disk, including EFI and swap.
+- [ ] Boot external media on spare hardware, then the daily laptop via one-time UEFI menu; verify persistence and return to Windows without internal disk writes.
+- [ ] Qualify Wi-Fi, sound, GPU/KMS, battery, thermal behavior, suspend/resume and local/LAN models in private field trials.
+- [ ] Run daily-driver tests; internal SSD installation remains a separate explicit decision.
+
+**Exit criteria:** repeatable external boot, encrypted persistent state where configured, clean updates/recovery, and intact Windows installation. No production readiness inferred from a single boot.
+
+## Phase 11B — Physical hardware / optional internal installation
 - [ ] Produce a bootable installation image.
 - [ ] Validate UEFI boot.
 - [ ] Test on spare hardware.
@@ -154,3 +181,5 @@ The roadmap describes intended milestones. A checkbox should only be marked comp
 - [ ] Evaluate bare-metal deployment.
 
 **Exit criteria:** Genesis boots on supported physical hardware and retains its memory and user-built environment.
+
+See [Console-first vision and portable evolution](docs/architecture/CONSOLE_FIRST_VISION.md) for experiments, safety boundaries and acceptance details.
