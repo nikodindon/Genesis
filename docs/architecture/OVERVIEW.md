@@ -68,7 +68,18 @@ contain no arguments or observations.
 - Only coarse system and root-filesystem facts go out automatically. All other reads need two one-time approvals: one for local access, another for disclosure and transcript storage. Refusal of disclosure discards the observation. Scrubbing known credential patterns is a precaution, not a data-loss prevention guarantee. Results are untrusted observations, rendered as plain text and segregated in tool messages; they can still influence a model's reply, but cannot change policy or approve another operation.
 - Fixed system collectors run in trusted Genesis code and read fixed paths only; no model-supplied path, subprocess or environment access is available through them. They are not a sandbox for running arbitrary code. Blocking fixed reads already in progress in a worker thread may finish after timeout or cancellation; their results are discarded. The sandboxed workspace reader uses a fixed Python program with isolated namespaces, no host network, a cleared environment, private `/proc`, read-only system libraries and a read-only mount of the pinned workspace. It does not mount host home, application state or credential directories. Descriptor-relative traversal rejects symlinks, mount crossings, multiply linked and non-regular files; opaque directory identity changes are rejected. Cancellation stops the Bubblewrap subprocess; no further model request or tool is started for the cancelled turn. The sandbox assumes trusted host binaries and kernel, and is not protection against a hostile local administrator or unsafe material explicitly placed in the workspace.
 - SQLite v4 appends `tool_calls` and leaves existing rows intact. Writes match the unfinished generation, and session deletion cascades to its tool history. Coarse observations also populate the separate, dated inventory, which survives transcript deletion. Approvals, failed calls and results that reach terminal status are reflected in the transcript; in-flight calls cut short by process death may lack a result row. Restore never interprets saved rows as actions. Raw tool results are never re-sent from memory, even with replay consent; only completed replies and prompts follow the existing replay policy. Those replies can contain summaries of observations.
-- `write_file` and `run_command` are disabled without an enable switch. Testing read-only Bubblewrap on this laptop does not validate program execution, confinement for writes, or process supervision for arbitrary children. Evaluate that separately in QEMU. No live LiteLLM or llama-server test has been performed.
+- Observer never advertises mutations. `run_command` is disabled in all modes; there is no switch to enable it. No live LiteLLM or llama-server test has been performed.
+
+## The Workshop
+
+`tools/workshop.py` separates a read-only proposal from an immutable approved
+commit, both run by fixed code in Bubblewrap. The only writable mount during
+commit is the selected dedicated workspace. SQLite v6 adds a separate local
+change journal with pre-edit backups. `/restore` creates a fresh diff and approval;
+neither session resume nor crash recovery triggers execution. The worker's locking
+and rechecks do not provide compare-and-swap against non-cooperating same-UID
+writers. Forge is a separate, disabled capability; see the
+[security bounds and QEMU recipe](../development/THE_BUILDER.md).
 
 ## Future console-first and portable architecture
 

@@ -2,6 +2,11 @@
 
 All notable changes to Genesis will be documented here.
 
+## The Workshop preview
+
+- Added opt-in Builder mode with bounded directory and text-file creation, edit diffs, and one approval per operation. Observer remains the default; Forge and `run_command` are disabled.
+- SQLite v6 records Workshop decisions and saves approved pre-edit text for a user-approved restore, bound to the exact post-edit fingerprint. No automatic replay. Linux fixture tests do not constitute owner validation in QEMU.
+
 ## Day Zero — 2026-12-05
 
 - Owner verified native console autostart, independent TTYs/SSH, Full HD and font persistence, clean reboot and SQLite recovery.

@@ -119,7 +119,9 @@ The roadmap describes intended milestones. A checkbox should only be marked comp
 ## Phase 7B — The Builder acceptance / Day Zero gate
 - [x] Preserve offline private Day Zero backup; source and copy QCOW2 checks passed. See [results](docs/development/DAY_ZERO.md) for remaining qualification items.
 - [ ] Preserve the archive untouched; qualify experimental execution on a separate disk with independent credentials, and verify recovery.
-- [ ] Qualify workspace writes and bounded command execution separately on a disposable VM copy; enforce approval, confinement, cancellation, audit and rollback.
+- [x] Implement Workshop preview: explicitly enabled text mutations, local diff and approval, SQLite audit and controlled restore.
+- [ ] Qualify Workshop with the owner on a disposable QEMU disk. Preserve Day Zero.
+- [ ] Qualify Forge separately under an unprivileged disposable VM account; no model-driven program execution yet.
 
 ## Phase 8 — Daily-use environment / Console Workspace
 - [ ] Support background tasks independent of TUI sessions.

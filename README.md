@@ -14,12 +14,12 @@ Rather than providing a predefined desktop full of applications, Genesis explore
 
 PowerShell 5.1 users with SSH key authentication can try `scripts/qemu/windows/connect-oauth.ps1`; the owner reports successful sign-in on Windows; cancellation was also verified; effective renewal in the VM remains pending. See the [native console guide](docs/development/CONSOLE.md) and the [Day Zero acceptance checklist](docs/development/DAY_ZERO.md).
 
-**Project status — Day Zero (2026-12-05):** the owner verified native QEMU boot, OAuth sign-in and cancellation, Luna/Sol tools, read-only Bubblewrap, independent TTYs, TTY1 autostart, clean reboot and terminal exit (`4396ea3`). A private 2.51 GiB QCOW2 backup passed structural checks on source and copy. See [Day Zero results](docs/development/DAY_ZERO.md). Effective VM token renewal and restoration testing remain pending. Genesis cannot write files or launch commands on a model's behalf; The Builder is next.
+**Project status — The Workshop preview:** opt in to bounded text writes with one local approval per operation. Observer remains the default; command execution is disabled. See [The Builder guide](docs/development/THE_BUILDER.md) for a disposable-VM recipe. The verified [Day Zero backup](docs/development/DAY_ZERO.md) remains private and must not be used as the working disk.
 
 ## Try First Tools on Linux
 
 Close older Genesis instances before upgrading a store; optionally run `/backup` first.
-First Tools migrates existing stores to schema v5 on startup. To try the narrow profile
+Genesis migrates existing stores to schema v6 on startup. To try the narrow profile
 with an isolated session database and preferences (reuses the existing OAuth login):
 
 ```bash
@@ -37,8 +37,8 @@ and `/export json` includes tool calls and results.
 
 - `system_info` and `disk_info` can send OS, CPU, RAM and root-filesystem capacity without an extra confirmation. The coarse profile advertises only these two tools.
 - `network_info` (local interface names and link state, no addresses) and `list_packages` (up to 50 installed dpkg package names) require approval to read and approval of the preview before sharing.
-- `list_files` and `read_file` additionally require `GENESIS_WORKSPACE` pointing to a dedicated owner-only directory and a working `/usr/bin/bwrap`. Use synthetic or intentionally shareable files only. Reads are limited to `.txt`, `.md`, `.rst` and `.csv`; the text preview is at most 2 KiB. No links or special files are followed. A sandbox startup failure disables both tools.
-- `write_file` and `run_command` are reserved names, unreachable by the model. There is no shell, write or root mode. Don’t run Genesis as root.
+- In Observer, `list_files` and `read_file` require `GENESIS_WORKSPACE` pointing to a dedicated owner-only directory and a working `/usr/bin/bwrap`. Use synthetic or intentionally shareable files only. Reads are limited to `.txt`, `.md`, `.rst` and `.csv`; the text preview is at most 2 KiB. No links or special files are followed.
+- Builder uses the separate `GENESIS_BUILDER_WORKSPACE` and must be enabled per process with `/builder on`. `run_command` is unavailable in every mode; there is no shell or root mode. Don’t run Genesis as root.
 
 OpenAI OAuth uses native Responses with GPT-6 Luna and GPT-6.2 Sol verified live; other models need an
 explicit capability from the catalog. For LiteLLM and llama-server, Genesis accepts
