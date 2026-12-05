@@ -8,7 +8,9 @@ Rather than providing a predefined desktop full of applications, Genesis explore
 
 > Start with almost nothing. Build everything together.
 
-**Windows 11 + QEMU:** follow the [First Boot guide](docs/development/FIRST_BOOT.md) for Debian 13, SSH, browserless OAuth, and opt-in TTY1 startup. This procedure has not yet been validated on the Windows host.
+**Windows 11 + QEMU:** follow the [First Boot guide](docs/development/FIRST_BOOT.md) for Debian 13, SSH, browserless OAuth, and opt-in TTY1 startup.
+
+> **Signing in from a headless VM?** Follow the [tested Windows/QEMU OAuth walkthrough (French)](docs/development/OAUTH_QEMU.md). Use `genesis-contact login` over SSH, copy the authorization URL from Bash, forward the exact dynamic callback port, then open the Windows browser. This path succeeded on December 5, 2026; automatic TTY1 startup and full VM acceptance remain pending.
 
 **Project status — First Tools preview:** Genesis can perform bounded, read-only Linux observations through native model tool calling and save them in local SQLite. The basic GPT-6 Luna tool round trip was verified live; the full interactive recipe, LAN providers and VM integration remain pending. Genesis cannot write files or launch commands on a model's behalf.
 
