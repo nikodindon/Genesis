@@ -14,7 +14,7 @@ Rather than providing a predefined desktop full of applications, Genesis explore
 
 - **Minimal foundation:** begin with a small, reliable Linux installation.
 - **AI as an interface, not a dependency:** Genesis should remain usable through Bash and SSH if the agent is unavailable.
-- **Provider independence:** support LiteLLM, OpenRouter through LiteLLM, llama.cpp, and compatible APIs.
+- **Provider independence:** support ChatGPT plan usage via official OpenAI OAuth, LiteLLM (including OpenRouter), and local or remote llama.cpp.
 - **Persistent evolution:** remember sessions, projects, decisions, and system state.
 - **User control:** sensitive system changes require explicit approval.
 - **Reproducibility:** record changes and make recovery possible.
@@ -38,7 +38,7 @@ TTY1: Genesis TUI       SSH / Bash
        (future component)
               |
        Provider interface
-       LiteLLM / llama.cpp
+       OpenAI OAuth / LiteLLM / llama.cpp
               |
        Persistent memory
           (SQLite)
@@ -221,7 +221,15 @@ Long-running daemons should eventually be managed by `systemd`, not kept alive o
 
 ## Configuration and LLM providers
 
-The future agent will use a provider abstraction compatible with OpenAI-style chat APIs. LiteLLM can expose hosted models and local llama.cpp through a common endpoint.
+The future agent will expose three interchangeable providers through a common runtime interface:
+
+| Provider | Transport | Authentication |
+| --- | --- | --- |
+| `openai_oauth` (first priority) | Official OpenAI Responses API | Sign in with ChatGPT, eligible plan usage |
+| `litellm` | OpenAI-compatible Chat Completions | Configurable LAN URL and API key |
+| `llama_cpp` | OpenAI-compatible Chat Completions | Configurable local/LAN llama-server URL, optional key |
+
+OpenAI OAuth will follow the official [open-source integration](https://developers.openai.com/siwc/token-sharing-open-source), including the self-hosted VM flow. Discover models from the authenticated account rather than hardcoding GPT-6 Luna or any other model. ChatGPT plan usage is subject to eligibility and quotas; it is not ordinary API-key billing. No automatic fallback to a paid API or another provider. See [provider architecture](docs/architecture/OVERVIEW.md#model-providers).
 
 Copy `.env.example` to `.env` when provider integration is implemented:
 
