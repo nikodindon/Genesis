@@ -2,6 +2,14 @@
 
 All notable changes to Genesis will be documented here.
 
+## Day Zero — 2026-12-05
+
+- Owner verified native console autostart, independent TTYs/SSH, Full HD and font persistence, clean reboot and SQLite recovery.
+- Verified Windows OAuth helper sign-in and cancellation without affecting the active profile; actual VM renewal remains pending.
+- Clean terminal exit fix `4396ea3` verified on QEMU; 66 tests reported passing by OpenCode.
+- Private standalone QCOW2 backup (2.51 GiB, 30 GiB virtual) created; source and copy passed structural checks and SHA256 was computed. Restore test still pending.
+- Model writes and command execution remain disabled. See [Day Zero results](docs/development/DAY_ZERO.md).
+
 ## First Boot Polish
 
 - Added a PowerShell 5.1 SSH OAuth assistant and a private structured CLI mode; retained the validated manual path. The assistant still requires real Windows acceptance.
