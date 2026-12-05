@@ -297,6 +297,19 @@ the same read-only filesystem and no network. CPU polling can overshoot its
 threshold; do not describe it as a strict ceiling or infer a worst-case bound
 from one measurement. No profile is enabled in the Genesis application.
 
+### Observed service loss and saturation (KVM)
+
+On a new Debian 13.8 disk at [`32b0bbc`](https://github.com/nikodindon/Genesis/commit/32b0bbc),
+the [activation-gate report](evidence/forge-activation-32b0bbc-fresh-kvm.json)
+recorded eight processes in the live Python run's leaf, one kernel task denial,
+and the expected resource settings immediately before the supervisor was killed.
+All nine observed original processes (eight leaf members and the main supervisor)
+exited; the witness in the other unit survived. The old leaf and its staged files
+were removed, and the restarted supervisor marked the interrupted run as not
+successful and completed a different execution in 296 ms. The qualification CPU
+fixture stopped at 361,589 µs, 11,589 µs above its sampled threshold. The report
+also records the installed-file hashes and the exact runtime versions.
+
 ### Architecture and scope
 
 `src/genesis/forge/sandbox.py` refuses to launch outside the expected
