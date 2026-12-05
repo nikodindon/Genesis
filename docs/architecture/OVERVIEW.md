@@ -74,12 +74,19 @@ contain no arguments or observations.
 
 `tools/workshop.py` separates a read-only proposal from an immutable approved
 commit, both run by fixed code in Bubblewrap. The only writable mount during
-commit is the selected dedicated workspace. SQLite v6 adds a separate local
-change journal with pre-edit backups. `/restore` creates a fresh diff and approval;
+commit is the selected dedicated workspace. SQLite v7 keeps a separate local
+change journal with pre-edit backups and execution timing. `/restore` creates a fresh diff and approval;
 neither session resume nor crash recovery triggers execution. The worker's locking
 and rechecks do not provide compare-and-swap against non-cooperating same-UID
 writers. Forge is a separate, disabled capability; see the
 [security bounds and QEMU recipe](../development/THE_BUILDER.md).
+
+The turn-local agent compares bounded fingerprints of validated mutation arguments.
+Duplicates are journaled as tool attempts, not as filesystem work. The runtime can
+request one final text-only response with the accepted exchanges still attached;
+that response cannot dispatch tools. Adapters keep mutation arguments, local diffs
+and recovery data out of the replayed tool calls. Outcome objects use fixed wording
+and distinguish a confirmed commit from an unknown disk state.
 
 ## Future console-first and portable architecture
 

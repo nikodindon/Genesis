@@ -2,6 +2,12 @@
 
 All notable changes to Genesis will be documented here.
 
+## The Workshop Hardening
+
+- Record the owner's QEMU verification of Workshop creation, edit, restore and read/disclose approvals. The hardening itself has a separate synthetic test recipe.
+- Return explicit mutation outcomes, block identical proposals per turn, and attempt one text-only continuation after a Workshop tool limit. No implicit retry or execution.
+- Separate approval and execution timing in the local journal (SQLite v7), show exact restore commands, color literal diffs, and follow new transcript activity without pulling the reader out of history.
+
 ## The Workshop preview
 
 - Added opt-in Builder mode with bounded directory and text-file creation, edit diffs, and one approval per operation. Observer remains the default; Forge and `run_command` are disabled.

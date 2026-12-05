@@ -1,6 +1,6 @@
 # The Builder I — The Workshop
 
-**Preview.** Tested on Linux with synthetic files and Bubblewrap; owner acceptance in QEMU is pending. Do not boot or modify the private Day Zero archive. Use a separate working QCOW2 (or a disposable copy), and do not let two guests refresh the same OAuth profile.
+The owner verified the original Workshop in Debian 13 under QEMU/WHPX: Luna and Sol created Python files (0600), overwrite protection and refusal worked, edits and reverse diffs were approved, and restore and double read/disclose approval worked. No generated program ran. The hardening tests are synthetic; new rendering and live provider finalization have not been qualified in QEMU. Do not boot or modify the private Day Zero archive. Use a separate working QCOW2, and do not let two guests refresh the same OAuth profile.
 
 ## Install and activate
 
@@ -68,11 +68,66 @@ profile does not enable Builder. SQLite is required for mutation and recovery.
   are rejected; pattern detection is not data-loss prevention. Use synthetic data.
   Approved edits replace the file with a non-executable owner-only file (`0600`);
   directories are `0700`. This is not a permission-preserving code editor.
-- The provider receives only a mutation status, not the local preview, backup,
+- The provider receives a structured outcome (`status`, `operation`, `applied`,
+  `retryable`, `message` and, on duplicates, `prior_status`), not the local preview, backup,
   absolute workspace path or file contents read for the diff. The mutation tool
   arguments are not stored in the conversation journal. Before executing an approved
   edit, Genesis saves the old text in private SQLite. `/backup` therefore includes
   that text; protect backups and do not use `/delete` as a Workshop purge.
+
+## Automated hardening recipe
+
+From a checkout with the project development dependencies and working Bubblewrap,
+run as a normal user on Linux or a disposable guest. No real OAuth profile is used;
+no fixture written by a model is executed. A Bubblewrap skip is not acceptance.
+
+```bash
+python -m pytest -q -rs tests/test_workshop.py tests/test_first_tools.py \
+  tests/test_console.py tests/test_terminal_exit.py
+```
+
+The concurrency tests pause on the actual approval callback, change a synthetic
+target in another process, then release approval. They cover edits, reverse diffs
+and no-replace creation; the identity, restart, cancellation and PTY tests are
+separate. For the shortened native-console check, open an edit approval, inspect
+the literal red/green diff and ASCII choices, then Page Up during a response and
+press Ctrl+End to resume following. Check `/changes` and `/exit`.
+
+### Repeated mutation proposals
+
+An identical action/path/text is blocked within a turn even with a different call
+ID, including in the same batch. This does not consume another proposal slot or
+reuse approval. A genuinely different proposal still needs a fresh review. `/tool`
+shows blocked attempts; `/changes` shows proposals that reached local approval.
+After repeated duplicates, a mutation limit, or the turn reaching its tool budget,
+Genesis can ask once for final text without tools, within the original timeout and
+output budget. A provider may reject the request or fail to produce final text;
+use the local journal as the source of truth. An uncertain commit stops further
+mutations in that turn. Cancellation does not start a final continuation.
+
+The original Luna run proved only that the file was created once and proposals
+continued. Synthetic wire tests confirm both adapters had sent a terse status and
+redacted arguments (`{}`); the OpenAI namespace also described read-only inventory.
+These are plausible contributors, not proof of a Luna-specific defect. The new
+wire tests show the structured outcome and actual absence of offered tools in the
+final request, but cannot predict a live model's response.
+
+### Future benchmark
+
+Use the same fixed prompts, fixture bytes, tool limits and approval script for
+Luna, Sol, Qwen and other endpoints, with a fresh workspace and turn per trial.
+Run create, refuse, edit and stale-edit scenarios. Check final bytes and journal
+statuses independently; score final text against confirmed outcomes, not style.
+Record first text from turn start, inference across provider requests, and worker
+execution separately from human approval. Keep fixtures and logs synthetic.
+A provider-neutral report could be:
+
+```json
+{"schema":1,"revision":"example","provider":"fixture","model":"example","scenario":"create",
+ "passed":true,"tool_calls":2,"redundant":1,"refusal_respected":null,"bytes_match":true,
+ "first_text_ms":230,"inference_ms":900,"execution_ms":45,"approval_ms":200,
+ "final_response_correct":true}
+```
 
 ## Recovery
 

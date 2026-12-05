@@ -14,12 +14,12 @@ Rather than providing a predefined desktop full of applications, Genesis explore
 
 PowerShell 5.1 users with SSH key authentication can try `scripts/qemu/windows/connect-oauth.ps1`; the owner reports successful sign-in on Windows; cancellation was also verified; effective renewal in the VM remains pending. See the [native console guide](docs/development/CONSOLE.md) and the [Day Zero acceptance checklist](docs/development/DAY_ZERO.md).
 
-**Project status — The Workshop preview:** opt in to bounded text writes with one local approval per operation. Observer remains the default; command execution is disabled. See [The Builder guide](docs/development/THE_BUILDER.md) for a disposable-VM recipe. The verified [Day Zero backup](docs/development/DAY_ZERO.md) remains private and must not be used as the working disk.
+**Project status — Workshop Hardening:** the owner verified Workshop creation, editing and restore in Debian/QEMU. The hardening adds deterministic repeat blocking and a synthetic concurrency recipe; the updated UI still needs a native-console check. Observer remains the default and command execution is disabled. See [The Builder guide](docs/development/THE_BUILDER.md). The verified [Day Zero backup](docs/development/DAY_ZERO.md) remains private and must not be used as the working disk.
 
 ## Try First Tools on Linux
 
 Close older Genesis instances before upgrading a store; optionally run `/backup` first.
-Genesis migrates existing stores to schema v6 on startup. To try the narrow profile
+Genesis migrates existing stores to schema v7 on startup. To try the narrow profile
 with an isolated session database and preferences (reuses the existing OAuth login):
 
 ```bash

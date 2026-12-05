@@ -120,7 +120,9 @@ The roadmap describes intended milestones. A checkbox should only be marked comp
 - [x] Preserve offline private Day Zero backup; source and copy QCOW2 checks passed. See [results](docs/development/DAY_ZERO.md) for remaining qualification items.
 - [ ] Preserve the archive untouched; qualify experimental execution on a separate disk with independent credentials, and verify recovery.
 - [x] Implement Workshop preview: explicitly enabled text mutations, local diff and approval, SQLite audit and controlled restore.
-- [ ] Qualify Workshop with the owner on a disposable QEMU disk. Preserve Day Zero.
+- [x] Owner verified Workshop creation with Luna and Sol, approvals, editing and restore in Debian/QEMU without executing the files.
+- [x] Add deterministic repeat blocking and automated Workshop concurrency coverage.
+- [ ] Check the hardened transcript, diff and ASCII profile in the native QEMU console.
 - [ ] Qualify Forge separately under an unprivileged disposable VM account; no model-driven program execution yet.
 
 ## Phase 8 — Daily-use environment / Console Workspace
