@@ -83,6 +83,7 @@ class ToolApproval(Picker):
     ToolApproval { align: center middle; background: #070d15 80%; }
     ToolApproval #picker { height: 80%; }
     ToolApproval #observation { height: 1fr; border: solid #345365; }
+    ToolApproval.ascii #observation { border: ascii #345365; }
     """
 
     def compose(self) -> ComposeResult:
@@ -178,6 +179,7 @@ class GenesisApp(App[None]):
     #activity-row { height: 1; }
     #prompt { border: tall #345365; }
     #prompt:focus { border: tall #60ded3; }
+    .ascii #prompt:focus { border: ascii #60ded3; }
     .entry { height: auto; margin: 0 0 1 0; }
     .accent { color: #60ded3; text-style: bold; }
     """
