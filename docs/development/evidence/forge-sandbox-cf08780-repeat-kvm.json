@@ -1,0 +1,227 @@
+{
+  "accelerator": "kvm",
+  "archived_files_sha256": {
+    "scripts/qemu/forge-cgroup-probe.py": "e80277740b085295d027c32f098256913329bc47a440ce68db09b41067f1750d",
+    "scripts/qemu/forge-cgroup-probe.service": "e2f24065138da4c9ae80d8b95e4961de5137a71925c98be2f6fcaec60be37d92",
+    "scripts/qemu/forge-preseed.cfg": "6de835c96554c55dd1ff668d45bf4e656ae6d7dd3834d5d18f12049a58548c65",
+    "scripts/qemu/forge-qualification.py": "a1131f1d408761e8729e1e9c65326a336283ebf3c18ef35cb9a58cc56bd17649",
+    "scripts/qemu/forge-sandbox-probe.py": "884ccc11f7b0360e7f1af807c5cd667d40df9b7466bc155e1d57cfa0b3c1fe15",
+    "src/genesis/forge/plan.py": "d9aa4f88a5f8f9da03e51eba0e2ddb9f026cdb167b62ba05a8feec8ba0845967",
+    "src/genesis/forge/sandbox.py": "3d19b6e0d6bd84e9d24fa0c0754471f0411ddb384ba88ef929fdddb59a7e67a0",
+    "src/genesis/tools/schema.py": "cf5c2cd55c1106f339e14cae588e2c9a23b14999f2d035725c7bc71210d9ce05"
+  },
+  "fresh_disk": false,
+  "guest_report": {
+    "controllers": [
+      "cpu",
+      "memory",
+      "pids"
+    ],
+    "debian_version": "13.8",
+    "kernel": "6.12.117+deb13-amd64",
+    "measurements": {
+      "cpu": {
+        "burst_usec": 0,
+        "nice_usec": 0,
+        "nr_bursts": 0,
+        "nr_periods": 15,
+        "nr_throttled": 15,
+        "pass": true,
+        "system_usec": 17788,
+        "throttled_usec": 1173821,
+        "usage_usec": 303761,
+        "user_usec": 285973
+      },
+      "groups_removed": true,
+      "kill": {
+        "members_before": 2,
+        "pass": true
+      },
+      "memory": {
+        "high": 0,
+        "low": 0,
+        "max": 35,
+        "oom": 1,
+        "oom_group_kill": 1,
+        "oom_kill": 2,
+        "pass": true,
+        "peak_bytes": 33554432
+      },
+      "pids": {
+        "max": 1,
+        "pass": true
+      }
+    },
+    "sandbox": {
+      "cases": {
+        "cancel": {
+          "cleanup": "cgroup_removed",
+          "cpu_throttled_periods": 3,
+          "cpu_usec": 62642,
+          "exit_code": -9,
+          "memory_peak_bytes": 4612096,
+          "oom_kill_events": 0,
+          "status": "cancelled",
+          "stderr": "",
+          "stdout": "",
+          "truncated": false,
+          "wall_ms": 296
+        },
+        "cpu": {
+          "cleanup": "cgroup_removed",
+          "cpu_throttled_periods": 18,
+          "cpu_usec": 361437,
+          "exit_code": -9,
+          "memory_peak_bytes": 5144576,
+          "oom_kill_events": 0,
+          "status": "cpu_limit",
+          "stderr": "",
+          "stdout": "",
+          "truncated": false,
+          "wall_ms": 1848
+        },
+        "exception": {
+          "cleanup": "cgroup_removed",
+          "cpu_throttled_periods": 5,
+          "cpu_usec": 100028,
+          "exit_code": 1,
+          "memory_peak_bytes": 6778880,
+          "oom_kill_events": 0,
+          "status": "failed",
+          "stderr": "Traceback (most recent call last):\n  File \"<string>\", line 16, in <module>\n    runpy.run_path(entry, run_name='__main__')\n    ~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"<frozen runpy>\", line 287, in run_path\n  File \"<frozen runpy>\", line 98, in _run_module_code\n  File \"<frozen runpy>\", line 88, in _run_code\n  File \"/sources/main.py\", line 1, in <module>\n    raise ValueError('synthetic exception')\nValueError: synthetic exception\n",
+          "stdout": "",
+          "truncated": false,
+          "wall_ms": 472
+        },
+        "isolation": {
+          "cleanup": "cgroup_removed",
+          "cpu_throttled_periods": 4,
+          "cpu_usec": 99998,
+          "exit_code": 0,
+          "memory_peak_bytes": 5963776,
+          "oom_kill_events": 0,
+          "status": "success",
+          "stderr": "",
+          "stdout": "isolated\n",
+          "truncated": false,
+          "wall_ms": 416
+        },
+        "memory": {
+          "cleanup": "cgroup_removed",
+          "cpu_throttled_periods": 8,
+          "cpu_usec": 216055,
+          "exit_code": 137,
+          "memory_peak_bytes": 67108864,
+          "oom_kill_events": 1,
+          "status": "resource_limit",
+          "stderr": "",
+          "stdout": "",
+          "truncated": false,
+          "wall_ms": 1116
+        },
+        "normal": {
+          "cleanup": "cgroup_removed",
+          "cpu_throttled_periods": 5,
+          "cpu_usec": 100553,
+          "exit_code": 0,
+          "memory_peak_bytes": 5623808,
+          "oom_kill_events": 0,
+          "status": "success",
+          "stderr": "diagnostic\n",
+          "stdout": "hello\n",
+          "truncated": false,
+          "wall_ms": 469
+        },
+        "output": {
+          "cleanup": "cgroup_removed",
+          "cpu_throttled_periods": 3,
+          "cpu_usec": 75453,
+          "exit_code": -9,
+          "memory_peak_bytes": 5230592,
+          "oom_kill_events": 0,
+          "status": "output_limit",
+          "stderr": "",
+          "stdout": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+          "truncated": true,
+          "wall_ms": 312
+        },
+        "scratch": {
+          "cleanup": "cgroup_removed",
+          "cpu_throttled_periods": 3,
+          "cpu_usec": 85348,
+          "exit_code": 0,
+          "memory_peak_bytes": 7266304,
+          "oom_kill_events": 0,
+          "status": "success",
+          "stderr": "",
+          "stdout": "",
+          "truncated": false,
+          "wall_ms": 339
+        },
+        "syntax": {
+          "cleanup": "cgroup_removed",
+          "cpu_throttled_periods": 4,
+          "cpu_usec": 94622,
+          "exit_code": 1,
+          "memory_peak_bytes": 6090752,
+          "oom_kill_events": 0,
+          "status": "failed",
+          "stderr": "Traceback (most recent call last):\n  File \"<string>\", line 14, in <module>\n    compile(stream.read(), entry, 'exec')\n    ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/sources/main.py\", line 1\n    if :\n       ^\nSyntaxError: invalid syntax\n",
+          "stdout": "",
+          "truncated": false,
+          "wall_ms": 434
+        },
+        "timeout": {
+          "cleanup": "cgroup_removed",
+          "cpu_throttled_periods": 4,
+          "cpu_usec": 78427,
+          "exit_code": -9,
+          "memory_peak_bytes": 7233536,
+          "oom_kill_events": 0,
+          "status": "timeout",
+          "stderr": "",
+          "stdout": "",
+          "truncated": false,
+          "wall_ms": 3013
+        },
+        "unittest": {
+          "cleanup": "cgroup_removed",
+          "cpu_throttled_periods": 7,
+          "cpu_usec": 155291,
+          "exit_code": 0,
+          "memory_peak_bytes": 9109504,
+          "oom_kill_events": 0,
+          "status": "success",
+          "stderr": ".\n----------------------------------------------------------------------\nRan 1 test in 0.000s\n\nOK\n",
+          "stdout": "",
+          "truncated": false,
+          "wall_ms": 687
+        }
+      },
+      "crash": {
+        "clean": true,
+        "group_active": true,
+        "groups_removed": 1,
+        "pass": true,
+        "payload_ready": true,
+        "worker_wait_status": 9
+      },
+      "manifest_mismatch_denied": true,
+      "packages": [
+        "bubblewrap=0.12.0-1~deb13u1",
+        "libseccomp2=2.6.0-2",
+        "python3.13=3.13.5-2+deb13u5",
+        "systemd=257.13-1~deb13u1",
+        "bubblewrap 0.12.0"
+      ],
+      "pass": true,
+      "python": "3.13.5"
+    },
+    "schema": 1
+  },
+  "measure_exit_code": 0,
+  "qemu": "8.2.2",
+  "revision": "cf087806c08d7b52a9054e5cc251460586f379f9",
+  "same_disk_as": "forge-sandbox-cf08780-fresh-kvm.json",
+  "source_selection": "git archive"
+}

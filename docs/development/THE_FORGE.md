@@ -328,6 +328,12 @@ at 362,592 µs. Its cgroup was removed and the run was not credited as successfu
 The crash case was skipped and `measure --sandbox` returned 1. The source of
 the extra CPU usage is not established; no limit was relaxed.
 
+A [second boot of that same disk](evidence/forge-sandbox-cf08780-repeat-kvm.json)
+passed the original campaign, including worker-crash cleanup. The normal case
+used 100,553 µs of CPU; the CPU fixture stopped at 361,437 µs. This is a repeat
+on one installation, not a second fresh-disk pass and not a resolution of the
+first-boot CPU anomaly.
+
 ## What ships
 
 - `genesis.forge.plan` defines a versioned manifest over already collected source
