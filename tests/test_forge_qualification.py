@@ -83,6 +83,20 @@ def test_evidence_requires_same_revision_and_profile(qualification, tmp_path):
         qualification.verify_evidence(tmp_path, report, "a" * 40, "bb")
 
 
+def test_fixture_bytes_are_requested_from_commit_not_the_worktree(qualification, monkeypatch):
+    local = qualification.HERE / "forge-sandbox-probe.py"
+    revision = "a" * 40
+    requests = []
+
+    def show(argv, timeout):
+        requests.append(argv)
+        return b"committed fixture\n"
+
+    monkeypatch.setattr(qualification.subprocess, "check_output", show)
+    assert qualification.source_bytes(local, revision) == b"committed fixture\n"
+    assert requests[0][-2:] == ["show", f"{revision}:scripts/qemu/forge-sandbox-probe.py"]
+
+
 def test_media_requires_both_pinned_signer_and_exact_digest(qualification, tmp_path, monkeypatch):
     iso = tmp_path / "debian-13.8.0-amd64-netinst.iso"
     iso.write_bytes(b"trusted sample")

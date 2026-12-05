@@ -238,6 +238,18 @@ and no successful receipt). `KillMode=control-group` is the systemd default for
 the lab service; it is not an experimental result. Do not proceed to simulated
 integration or Hello Forge based on a worker-crash result alone.
 
+For that next campaign, use a dedicated guest service variant and an observer
+in a different unit. Start a bounded fixture, record its PID identity and leaf
+limits from the observer, then kill the service's **main process** while the
+fixture is known alive. Killing the worker or calling a graceful stop is not a
+substitute. The observer should independently verify that no recorded process
+survives, the leaf and its temporary directory are removed, and an unrelated
+sibling stays alive. Repeat with an explicit service restart; verify that the
+interrupted execution is recorded as such and its payload is not dispatched again.
+Also test the crash before the startup gate opens. No fixture or Genesis process
+should have administrative privileges; only the lab service configuration should
+arrange the controlled termination and restart.
+
 ### Architecture and scope
 
 `src/genesis/forge/sandbox.py` refuses to launch outside the expected
@@ -303,6 +315,18 @@ not an overload test of the sandbox's eight-task leaf. Socket denial was measure
 with the filter in place; this report does not measure namespace-only network
 isolation. Whole-service loss, concurrent workspace writers, runtime replacement,
 and the complete production authorization/disclosure path remain unqualified.
+
+### Fresh-disk reproduction of `cf08780`
+
+The [first fresh-disk report](evidence/forge-sandbox-cf08780-fresh-kvm.json) used
+an exact `git archive` of `cf087806c08d7b52a9054e5cc251460586f379f9`. The host
+record identifies the archived files; this older guest did not independently
+measure installed-file hashes. Installation and guest shutdown completed. The
+cgroup, isolation, memory, timeout and cancellation checks passed, but the
+normal case printed both expected streams and then hit the sampled CPU cutoff
+at 362,592 µs. Its cgroup was removed and the run was not credited as successful.
+The crash case was skipped and `measure --sandbox` returned 1. The source of
+the extra CPU usage is not established; no limit was relaxed.
 
 ## What ships
 
