@@ -30,7 +30,10 @@ class ToolSpec:
                 "properties": {
                     name: {
                         "type": "string",
-                        "description": "Relative path inside the authorized workspace.",
+                        "description": {
+                            "path": "Relative path inside the authorized workspace.",
+                            "text": "Complete UTF-8 text, at most 2048 bytes.",
+                        }[name],
                     }
                     for name in self.fields
                 },
@@ -53,7 +56,11 @@ class ToolSpec:
             not isinstance(args, dict)
             or set(args) != set(self.fields)
             or any(
-                not isinstance(value, str) or not 1 <= len(value) <= 256 for value in args.values()
+                not isinstance(value, str)
+                or not (
+                    0 <= len(value.encode()) <= 2048 if name == "text" else 1 <= len(value) <= 256
+                )
+                for name, value in args.items()
             )
         ):
             raise ValueError("Arguments do not match tool schema")

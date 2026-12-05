@@ -3,18 +3,25 @@
 import sys
 from dataclasses import dataclass
 
-from genesis.tools.registry import DISABLED, SPECS, WORKSPACE_TOOLS
+from genesis.tools.registry import DISABLED, MUTATIONS, SPECS, WORKSPACE_TOOLS
 
 
 @dataclass(frozen=True)
 class Policy:
     workspace: bool = False
+    builder: bool = False
 
     def availability(self, name: str) -> str:
         if name not in SPECS or name in DISABLED or not sys.platform.startswith("linux"):
             return "disabled"
         if name in WORKSPACE_TOOLS and not self.workspace:
             return "disabled (requires an authorized isolated workspace)"
+        if name in MUTATIONS:
+            return (
+                "confirmation required (exact local mutation)"
+                if self.workspace and self.builder
+                else "disabled (Observer mode)"
+            )
         if name in {"system_info", "disk_info"}:
             return "allowed (coarse facts)"
         return "confirmation required (read and share)"

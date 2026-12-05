@@ -433,6 +433,79 @@ class Store:
         with self._db(write=True) as db:
             self._record_tool(db, turn, item)
 
+    def propose_change(self, workspace, path, action, turn=None) -> int:
+        with self._db(write=True) as db:
+            if (
+                turn is not None
+                and not db.execute(
+                    "SELECT 1 FROM turns WHERE id=? AND session_id=? AND generation_id=? "
+                    "AND finished_at IS NULL",
+                    (turn.turn_id, turn.session_id, turn.generation_id),
+                ).fetchone()
+            ):
+                raise ObsoleteGeneration("Workshop proposal belongs to an obsolete turn.")
+            if db.execute("SELECT count(*) FROM workshop_changes").fetchone()[0] >= 512:
+                raise StorageError("Workshop journal is full; use a new dedicated recipe store.")
+            return db.execute(
+                "INSERT INTO workshop_changes(workspace,path,action,generation_id,status,"
+                "proposed_at) "
+                "VALUES (?,?,?,?,'proposed',?)",
+                (workspace, path, action, turn.generation_id if turn else None, now()),
+            ).lastrowid
+
+    def authorize_change(self, change: int, previous: str | None) -> None:
+        with self._db(write=True) as db:
+            self._require(
+                db.execute(
+                    "UPDATE workshop_changes SET status='executing', approved_at=?, previous=? "
+                    "WHERE id=? AND status='proposed' AND (generation_id IS NULL OR EXISTS ("
+                    "SELECT 1 FROM turns WHERE turns.generation_id=workshop_changes.generation_id "
+                    "AND finished_at IS NULL))",
+                    (now(), previous, change),
+                )
+            )
+
+    def finish_change(self, change: int, status: str, after=None) -> None:
+        with self._db(write=True) as db:
+            earlier = "proposed" if status in {"denied", "cancelled"} else "executing"
+            self._require(
+                db.execute(
+                    "UPDATE workshop_changes SET status=?, finished_at=?, after_fingerprint=? "
+                    "WHERE id=? AND status=?",
+                    (status, now(), json.dumps(after), change, earlier),
+                )
+            )
+            if status == "success":
+                self._event(
+                    db,
+                    "first_workshop_change",
+                    "First approved Workshop mutation.",
+                    key="first_workshop_change",
+                )
+
+    def workshop_changes(self, workspace: str) -> list[dict]:
+        with self._db() as db:
+            return [
+                dict(row)
+                for row in db.execute(
+                    "SELECT id,path,action,status,proposed_at,approved_at,finished_at, "
+                    "(status='success' AND previous IS NOT NULL) AS recoverable "
+                    "FROM workshop_changes WHERE workspace=? ORDER BY id DESC LIMIT 25",
+                    (workspace,),
+                )
+            ]
+
+    def recoverable_change(self, workspace: str, change: int) -> dict:
+        with self._db() as db:
+            row = db.execute(
+                "SELECT path,previous,after_fingerprint FROM workshop_changes "
+                "WHERE id=? AND workspace=? AND status='success' AND previous IS NOT NULL",
+                (change, workspace),
+            ).fetchone()
+            if not row:
+                raise StorageError("No recoverable edit for that ID in this workspace.")
+            return dict(row)
+
     def propose_tools(self, turn: Generation, items) -> None:
         with self._db(write=True) as db:
             for item in items:

@@ -9,7 +9,7 @@ from time import perf_counter
 from genesis.providers.base import ErrorKind, ProviderError, ToolCall
 from genesis.tools.executor import Executor, encoded, scrub
 from genesis.tools.policy import Policy
-from genesis.tools.registry import SPECS
+from genesis.tools.registry import MUTATIONS, SPECS
 
 
 @dataclass(frozen=True)
@@ -56,6 +56,9 @@ class Agent:
     event: Callable[[str, str, dict], None] = lambda *_: None
     record: Callable[[ToolResult], Awaitable[None]] | None = None
     propose: Callable[[tuple[ToolResult, ...]], Awaitable[None]] | None = None
+    mutation: Callable[[str, dict], Awaitable[str]] | None = None
+    _mutations: int = 0
+    _mutation_bytes: int = 0
 
     async def propose_batch(self, calls: tuple[ToolCall, ...]) -> None:
         if self.propose:
@@ -107,6 +110,16 @@ class Agent:
             except (ValueError, RecursionError):
                 status, result = "invalid", {"error": "Invalid tool arguments"}
             else:
+                if name in MUTATIONS:
+                    status = await self._mutate(name, raw, budget)
+                    return ToolResult(
+                        call.id,
+                        name,
+                        {},
+                        status,
+                        {"status": status},
+                        round((perf_counter() - start) * 1000),
+                    )
                 self.event("waiting", name, args)
                 needs_confirmation = self.policy.availability(name).startswith("confirmation")
                 if not needs_confirmation or await self._approve("read", name, args, timing):
@@ -143,6 +156,17 @@ class Agent:
             round((perf_counter() - start) * 1000),
             **timing,
         )
+
+    async def _mutate(self, name: str, args: dict, budget: int) -> str:
+        if not self.policy.builder or not self.mutation or budget < 96:
+            return "denied"
+        size = len(args.get("text", "").encode())
+        if self._mutations >= 3 or self._mutation_bytes + size > 4096:
+            return "limit"
+        self._mutations += 1
+        self._mutation_bytes += size
+        self.event("awaiting local approval", name, {})
+        return await self.mutation(name, args)
 
     async def _approve(self, stage: str, name: str, data: dict, timing: dict) -> bool:
         self.event(f"confirm {stage}", name, {})

@@ -54,6 +54,13 @@ MIGRATIONS = (
         "ALTER TABLE tool_calls ADD COLUMN confirmation_ms INTEGER",
         "ALTER TABLE tool_calls ADD COLUMN execution_ms INTEGER",
     ),
+    (
+        """CREATE TABLE workshop_changes (
+           id INTEGER PRIMARY KEY AUTOINCREMENT, workspace TEXT NOT NULL, path TEXT NOT NULL,
+           action TEXT NOT NULL, generation_id TEXT, status TEXT NOT NULL,
+           proposed_at TEXT NOT NULL,
+           approved_at TEXT, finished_at TEXT, previous TEXT, after_fingerprint TEXT)""",
+    ),
 )
 
 

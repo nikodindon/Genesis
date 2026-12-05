@@ -15,9 +15,21 @@ SPECS = {
             ("path",),
         ),
         ToolSpec("read_file", "Read a bounded UTF-8 text file inside the workspace.", ("path",)),
-        ToolSpec("write_file", "Reserved: workspace writes (disabled).", ("path", "text")),
+        ToolSpec(
+            "create_directory",
+            "Propose a new workspace directory. No parents are created.",
+            ("path",),
+        ),
+        ToolSpec("write_file", "Propose a new workspace file. Never overwrites.", ("path", "text")),
+        ToolSpec(
+            "edit_file",
+            "Propose full replacement of an existing text file, with local diff "
+            "and a snapshot precondition checked after approval.",
+            ("path", "text"),
+        ),
         ToolSpec("run_command", "Reserved: structured program execution (disabled)."),
     )
 }
 WORKSPACE_TOOLS = frozenset({"list_files", "read_file"})
-DISABLED = frozenset({"write_file", "run_command"})
+MUTATIONS = frozenset({"create_directory", "write_file", "edit_file"})
+DISABLED = frozenset({"run_command"})

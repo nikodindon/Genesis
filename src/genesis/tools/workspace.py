@@ -36,7 +36,7 @@ def safe(name):
             and not re.search(r"secret|credential|token|password|private|api[_-]?key", name, re.I))
 
 try:
-    action, path = sys.argv[1:]
+    action, path, python_text = sys.argv[1:]
     parts = [] if path == '.' else path.split('/')
     if not all(safe(part) for part in parts):
         raise ValueError()
@@ -57,7 +57,7 @@ try:
                         entries.append(item.name)
         result = {'entries': sorted(entries), 'truncated': bounded}
     elif action == 'read_file' and parts and parts[-1].lower().endswith(
-        ('.txt', '.md', '.rst', '.csv')
+        ('.txt', '.md', '.rst', '.csv') + (('.py',) if python_text == 'yes' else ())
     ):
         fd = walk(root, parts, os.O_PATH)
         info = os.fstat(fd)
@@ -78,8 +78,9 @@ except (OSError, ValueError, UnicodeError, StopIteration):
 
 
 class Workspace:
-    def __init__(self, path: Path, forbidden: tuple[Path, ...]):
+    def __init__(self, path: Path, forbidden: tuple[Path, ...], *, python_text: bool = False):
         self.path = path.absolute()
+        self.python_text = python_text
         protected = tuple(root.resolve() for root in forbidden)
         mounted = tuple(root.resolve() for root in _SYSTEM_MOUNTS)
         if (
@@ -121,6 +122,16 @@ class Workspace:
     async def execute(self, name: str, path: str) -> dict:
         if len(path) > 256 or not workspace_path(path):
             raise ValueError("Invalid workspace path")
+        return await self._sandbox(_WORKER, (name, path, "yes" if self.python_text else "no"))
+
+    async def _sandbox(
+        self,
+        program: str,
+        arguments: tuple[str, ...] = (),
+        *,
+        payload: bytes | None = None,
+        writable: bool = False,
+    ) -> dict:
         fd = self._open_root()
         try:
             if self._identity(fd) != self.identity:
@@ -141,7 +152,7 @@ class Workspace:
                 if library.exists():
                     args += ["--ro-bind", str(library), str(library)]
             args += [
-                "--ro-bind",
+                "--bind" if writable else "--ro-bind",
                 f"/proc/self/fd/{fd}",
                 "/workspace",
                 "--proc",
@@ -155,16 +166,17 @@ class Workspace:
                 "-X",
                 "utf8",
                 "-c",
-                _WORKER,
-                name,
-                path,
+                program,
+                *arguments,
             ]
             spawn = asyncio.create_task(
                 asyncio.create_subprocess_exec(
                     *args,
                     pass_fds=(fd,),
                     env={},
-                    stdin=asyncio.subprocess.DEVNULL,
+                    stdin=asyncio.subprocess.PIPE
+                    if payload is not None
+                    else asyncio.subprocess.DEVNULL,
                     stdout=asyncio.subprocess.PIPE,
                     stderr=asyncio.subprocess.DEVNULL,
                 )
@@ -178,13 +190,17 @@ class Workspace:
         finally:
             os.close(fd)
         try:
+            if payload is not None:
+                proc.stdin.write(payload)
+                await proc.stdin.drain()
+                proc.stdin.close()
             chunks = bytearray()
             while chunk := await proc.stdout.read(4096):
                 chunks.extend(chunk)
                 if len(chunks) > 8192:
-                    raise ValueError("Sandbox output limit exceeded")
+                    raise ValueError("Workspace worker output limit exceeded")
             if await proc.wait():
-                raise ValueError("Path denied, or read-only sandbox unavailable")
+                raise ValueError("Path denied, or workspace sandbox unavailable")
             return json.loads(chunks)
         finally:
             await self._stop(proc)

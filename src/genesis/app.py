@@ -7,6 +7,7 @@ import re
 import sys
 import webbrowser
 from collections.abc import Awaitable, Callable
+from datetime import datetime
 from pathlib import Path
 from time import perf_counter
 from urllib.parse import parse_qs, urlsplit
@@ -33,6 +34,7 @@ from genesis.tools.agent import Agent, Limits, ToolResult
 from genesis.tools.executor import Executor, encoded
 from genesis.tools.policy import Policy
 from genesis.tools.registry import SPECS
+from genesis.tools.workshop import Workshop, apply_change
 from genesis.tools.workspace import Workspace
 
 
@@ -209,6 +211,7 @@ class GenesisApp(App[None]):
         ssh_user: str = "genesis",
         ssh_port: int = 2222,
         ascii_console: bool | None = None,
+        workshop: Workshop | None = None,
     ) -> None:
         super().__init__()
         self.providers = providers
@@ -223,6 +226,8 @@ class GenesisApp(App[None]):
         self.warning = warning
         self.store = store
         self.executor = executor or Executor()
+        self.observer_executor = self.executor
+        self.workshop = workshop
         self.policy = Policy(workspace=self.executor.workspace is not None)
         self.tool_limits = limits
         self.coarse_only = coarse_only
@@ -355,6 +360,7 @@ class GenesisApp(App[None]):
         return (
             f"\nProvider: {provider}\nModel: {model}\nLink: {self.connection}\n"
             f"Runtime: {self.operation or 'Idle'}\n"
+            f"Mode: {'Builder' if self.policy.builder else 'Observer'}\n"
             f"Turns in context history: {len(self.runtime.history) // 2}\n"
             f"Memory: {self.memory_status}\n"
             f"Session: {terminal_label(self.session['title']) if self.session else '—'}\n"
@@ -727,6 +733,17 @@ class GenesisApp(App[None]):
             self._active.update(Text("Genesis · waiting for next response…"))
             self._dirty = False
 
+        async def mutate(name: str, args: dict) -> str:
+            if not self.policy.builder or not self.workshop or not self.store or turn is None:
+                return "denied"
+            try:
+                proposal = await self.workshop.prepare(name, **args)
+            except (ValueError, OSError, TimeoutError):
+                return "conflict"
+            return await apply_change(
+                self.workshop, self.store, proposal, self._confirm_tool, turn=turn
+            )
+
         try:
             if self._cancel_generation or self._leaving_genesis:
                 raise asyncio.CancelledError
@@ -745,6 +762,7 @@ class GenesisApp(App[None]):
                     event=state,
                     record=record,
                     propose=propose,
+                    mutation=mutate,
                 )
                 if self.model.tools is True
                 else None,
@@ -797,6 +815,11 @@ class GenesisApp(App[None]):
             + "?\n"
             f"{name}: {encoded(data)}"
         )
+        if stage == "mutation":
+            title = (
+                f"Apply {name} once?\nWorkspace: {data['workspace']}\nPath: {data['path']}\n\n"
+                f"{data['preview']}\n\nTab / arrows scroll the preview; default is Deny."
+            )
         screen = ToolApproval(title, [("no", "Deny"), ("yes", "Approve this once")])
 
         def done(value: str | None) -> None:
@@ -1035,6 +1058,9 @@ class GenesisApp(App[None]):
             return  # The worker finalizes the turn before exiting.
         if self.store and self.operation in {"Opening memory", "Updating memory"}:
             return
+        if self.operation == "Restoring file" and self._job:
+            self._job.cancel()
+            return
         if self._job and self.operation:
             self._job.cancel()
         self.exit()
@@ -1066,6 +1092,7 @@ class GenesisApp(App[None]):
                 "/memory  /remember TEXT  /remember #ID TEXT  /forget ID\n"
                 "/chronicle [add TEXT|export]  /backup\n"
                 "/tools  /tool [number]  /permissions  /inventory  F4 System\n"
+                "/workspace  /builder on|off  /changes  /restore ID\n"
                 "Page Up/Down browses history; Ctrl+End jumps to the latest entry.\n"
                 "Ctrl+C cancels the active operation or exits when idle."
             )
@@ -1075,6 +1102,46 @@ class GenesisApp(App[None]):
             self._append_transcript("An operation is running. Use Ctrl+C to cancel it.", "yellow")
         elif command == "/tool":
             self._open_tool(argument.strip())
+        elif message == "/workspace":
+            active = self.executor.workspace
+            candidate = self.workshop.workspace.path if self.workshop else "Unavailable / unset"
+            self._append_transcript(
+                f"Mode: {'Builder (approved writes only)' if self.policy.builder else 'Observer'}\n"
+                f"Active: {active.path if active else 'None'}\nWorkshop candidate: {candidate}"
+            )
+        elif message == "/builder off":
+            self.executor = self.observer_executor
+            self.policy = Policy(workspace=self.executor.workspace is not None)
+            self._display_status()
+            self._append_transcript("Observer mode. Mutations disabled.")
+        elif message == "/builder on":
+            if self.workshop and self.store and self.session and not self.coarse_only:
+                self.push_screen(
+                    Picker(
+                        f"Enable Builder for this process only?\n{self.workshop.workspace.path}",
+                        [
+                            ("no", "Keep Observer"),
+                            ("yes", "Enable Builder"),
+                        ],
+                    ),
+                    lambda answer: (
+                        self._start("Checking Workshop", self._enable_builder)
+                        if answer == "yes"
+                        else None
+                    ),
+                )
+            else:
+                self._append_transcript(
+                    "Builder needs a valid dedicated workspace and local memory."
+                )
+        elif message == "/changes" and self.workshop and self.store:
+            self._start("Reading changes", self._changes)
+        elif (
+            command == "/restore"
+            and self.policy.builder
+            and re.fullmatch(r"[1-9][0-9]{0,8}", argument)
+        ):
+            self._start("Restoring file", lambda: self._restore_change(int(argument)))
         elif message == "/tools":
             advertised = (
                 {item["name"] for item in self.policy.definitions(coarse_only=self.coarse_only)}
@@ -1093,7 +1160,14 @@ class GenesisApp(App[None]):
             self._append_transcript(
                 "Only coarse OS and root disk facts can be sent automatically. "
                 "Other reads and their exact outgoing results need separate "
-                "approval. No writes or commands. Limits: " + str(self.tool_limits)
+                "approval. "
+                + (
+                    "Builder: one approval per exact workspace mutation. No commands. "
+                    if self.policy.builder
+                    else "Observer: no writes or commands. "
+                )
+                + "Limits: "
+                + str(self.tool_limits)
             )
         elif message == "/inventory" and self.store:
             self._start("Reading inventory", self._inventory)
@@ -1149,6 +1223,56 @@ class GenesisApp(App[None]):
             )
         )
 
+    async def _enable_builder(self) -> None:
+        try:
+            await self.workshop.probe()
+        except (ValueError, OSError, TimeoutError):
+            self.executor = self.observer_executor
+            self.policy = Policy(workspace=self.executor.workspace is not None)
+            self._append_transcript(
+                "Workshop rejected by the Bubblewrap probe. Observer only.", "yellow"
+            )
+            return
+        self.executor = Executor(self.workshop.workspace)
+        self.policy = Policy(workspace=True, builder=True)
+        self._append_transcript("Builder enabled for this process. Forge remains unavailable.")
+
+    async def _changes(self) -> None:
+        rows = await asyncio.to_thread(self.store.workshop_changes, self.workshop.key)
+        lines = []
+        for row in rows:
+            duration = ""
+            if row["finished_at"]:
+                start = datetime.fromisoformat(row["proposed_at"])
+                end = datetime.fromisoformat(row["finished_at"])
+                duration = f" · {max(0, (end - start).total_seconds()):.2f}s total"
+            recovery = " · /restore candidate" if row["recoverable"] else ""
+            lines.append(
+                f"#{row['id']} {row['action']} {row['path']} · {row['status']}{duration}{recovery}"
+            )
+        self.push_screen(
+            DetailView("Local Workshop journal", "\n".join(lines) or "No changes yet.")
+        )
+
+    async def _restore_change(self, change: int) -> None:
+        row = await asyncio.to_thread(self.store.recoverable_change, self.workshop.key, change)
+        try:
+            proposal = await self.workshop.prepare(
+                "edit_file",
+                row["path"],
+                row["previous"],
+                restore_target=json.loads(row["after_fingerprint"]),
+            )
+        except (ValueError, OSError, TimeoutError):
+            self._append_transcript(
+                "Restore refused: the file changed or is unavailable.", "yellow"
+            )
+            return
+        status = await apply_change(
+            self.workshop, self.store, proposal, self._confirm_tool, restore=True
+        )
+        self._append_transcript(f"Restore: {status}. See /changes.")
+
 
 async def _main(store: Store) -> None:
     path = preferences_path()
@@ -1159,6 +1283,22 @@ async def _main(store: Store) -> None:
         preferences = Preferences(path)
         warning = "Could not read the previous selection; existing settings were not changed."
     workspace = None
+    workshop = None
+    if root := os.environ.get("GENESIS_BUILDER_WORKSPACE"):
+        try:
+            workshop = Workshop(
+                Path(root),
+                (
+                    store.directory,
+                    path.parent,
+                    Path.home() / ".config",
+                    Path.home() / ".ssh",
+                    Path.home() / ".local",
+                    Path(__file__).parents[2],
+                ),
+            )
+        except (ValueError, OSError):
+            warning += "\nWorkshop unavailable: select an independent private directory."
     if root := os.environ.get("GENESIS_WORKSPACE"):
         try:
             workspace = Workspace(
@@ -1211,6 +1351,7 @@ async def _main(store: Store) -> None:
             warning=warning,
             store=store,
             executor=Executor(workspace),
+            workshop=workshop,
             limits=limits,
             coarse_only=os.getenv("GENESIS_TOOL_COARSE_ONLY") == "1",
         )

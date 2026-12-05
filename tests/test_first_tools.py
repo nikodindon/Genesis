@@ -19,6 +19,7 @@ from genesis.runtime import Runtime
 from genesis.tools.agent import Agent, Limits, ToolResult
 from genesis.tools.executor import Executor
 from genesis.tools.policy import Policy
+from genesis.tools.workshop import Workshop
 from genesis.tools.workspace import Workspace
 
 
@@ -415,5 +416,71 @@ def test_tui_confirmation_cancel_and_restore_without_reexecution(tmp_path):
             await pilot.pause(0.15)
             request: Request = next_provider.requests[0]
             assert not request.exchanges and "fictitious" not in repr(request)
+
+    asyncio.run(run())
+
+
+def test_tui_builder_opt_in_and_one_shot_approval(tmp_path):
+    async def run():
+        root = tmp_path / "workshop"
+        root.mkdir(mode=0o700)
+        try:
+            async with asyncio.timeout(5):
+                await Workspace(root, ()).execute("list_files", ".")
+        except (ValueError, OSError, TimeoutError):
+            pytest.skip("Bubblewrap unavailable")
+        store = Store(tmp_path / "data")
+        workshop = Workshop(root, (store.directory,))
+        proposed = 'print("Hello, Genesis Builder!")\n'
+        provider = Scripted(
+            (
+                call(
+                    name="write_file",
+                    args=json.dumps(
+                        {
+                            "path": "hello_genesis.py",
+                            "text": proposed,
+                        }
+                    ),
+                ),
+            )
+        )
+        app = GenesisApp(
+            Providers({"openai_oauth": ProviderEntry("Mock", provider)}),
+            Preferences(tmp_path / "prefs"),
+            store=store,
+            workshop=workshop,
+            ascii_console=True,
+        )
+
+        async def submit(pilot, command):
+            app.query_one(Input).value = command
+            await pilot.press("enter")
+            await pilot.pause(0.20)
+
+        target = root / "hello_genesis.py"
+        async with app.run_test(size=(80, 25)) as pilot:
+            await pilot.pause(0.20)
+            assert not app.policy.builder
+            await submit(pilot, "/builder on")
+            assert isinstance(app.screen, Picker) and not app.policy.builder
+            await pilot.press("enter")  # Keep Observer is the default.
+            assert not app.policy.builder
+            await submit(pilot, "/builder on")
+            await pilot.press("down", "enter")
+            await pilot.pause(0.20)
+            assert app.policy.builder
+            await submit(pilot, "Create the example.")
+            assert isinstance(app.screen, ToolApproval) and proposed in app.screen.title_text
+            assert not target.exists()
+            await pilot.press("down", "enter")
+            await pilot.pause(0.25)
+            assert not app.operation and target.read_text() == proposed
+            exchange = provider.requests[-1].exchanges[0]
+            assert json.loads(exchange.outputs[0]) == {"status": "success"}
+            assert json.loads(exchange.calls[0].arguments) == {}
+            await submit(pilot, "/builder off")
+            assert not app.policy.builder and app.executor.workspace is None
+        assert store.workshop_changes(workshop.key)[0]["status"] == "success"
 
     asyncio.run(run())
