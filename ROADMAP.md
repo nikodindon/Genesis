@@ -126,7 +126,9 @@ The roadmap describes intended milestones. A checkbox should only be marked comp
 - [ ] Add health monitoring.
 - [ ] Add user-controlled autonomy levels.
 - [ ] Improve memory retrieval.
-- [ ] Evaluate configurable TTY workspaces, keyboard palette, clipboard and notifications without compromising getty or SSH.
+- [ ] Genesis Workspace Manager: validated configurable manifest, restore OpenCode project/session and Nova-Atlas view, launch media/games on demand, keyboard palette, clipboard and notifications; preserve getty and SSH.
+- [ ] Genesis Sentinel: read-only live CPU/RAM/process/storage/network/sensor/GPU/systemd/journal monitor, bounded sampling and explicit missing data; later approved agent explanations.
+- [ ] Qualify both against clean reboot, app failures, offline states, keyboard-only use and independent recovery. See [design](docs/architecture/WORKSPACE_AND_SENTINEL.md).
 - [ ] Build a read-only Nova-Atlas Textual client against its V2 public API; add radio playback separately.
 - [ ] Evaluate Jellyfin/music playback, development tools, documents and console web clients.
 - [ ] Run a Daily Driver Challenge and prioritize observed friction.
