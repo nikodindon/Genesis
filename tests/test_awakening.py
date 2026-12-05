@@ -4,6 +4,7 @@ from rich.text import Text
 from textual.widgets import Input, Static
 
 from genesis.app import GenesisApp, Picker
+from genesis.memory.store import Store
 from genesis.preferences import Preferences
 from genesis.providers.base import Completed, ErrorKind, ModelInfo, ProviderError, TextDelta
 from genesis.providers.setup import ProviderEntry, Providers
@@ -155,5 +156,50 @@ def test_reuse_oauth_session_and_logout_never_falls_back(tmp_path):
             assert "Use /login" in transcript(app)
             await submit(app, pilot, "Do not send")
             assert not lan.requests and app.selected == "openai_oauth"
+
+    asyncio.run(run())
+
+
+def test_persistent_session_requires_consent_before_replaying_context(tmp_path):
+    async def run():
+        path = tmp_path / "private"
+        app = build(tmp_path, Fake())
+        app.store = Store(path)
+        async with app.run_test() as pilot:
+            await pilot.pause()
+            await submit(app, pilot, "/rename Long-running project")
+            await submit(app, pilot, "/remember Local preference")
+            await submit(app, pilot, "Persist this turn")
+            assert len(app.runtime.history) == 2
+            await submit(app, pilot, "/new Side project")
+            assert not app.runtime.history and app.session_count == 2
+            await submit(app, pilot, "/sessions")
+            await pilot.press("down", "enter")
+            await pilot.pause()
+            assert app.session["title"] == "Long-running project"
+            await submit(app, pilot, "/exit")
+
+        fake = Fake(blocked=True)
+        restarted = build(tmp_path, fake)
+        restarted.store = Store(path)
+        async with restarted.run_test() as pilot:
+            await pilot.pause()
+            assert restarted.session["title"] == "Long-running project"
+            assert "Persist this turn" in transcript(restarted)
+            await submit(restarted, pilot, "Continue")
+            assert not fake.requests and isinstance(restarted.screen, Picker)
+            await pilot.press("down", "enter")
+            await pilot.pause()
+            assert [message.text for message in fake.requests[0].messages][0] == "Persist this turn"
+            assert all(
+                "Local preference" not in message.text for message in fake.requests[0].messages
+            )
+            await pilot.press("ctrl+c")
+            await pilot.pause()
+            assert len(restarted.runtime.history) == 2
+            await submit(restarted, pilot, "/exit")
+        store = Store(path)
+        store.initialize()
+        assert [turn["status"] for turn in store.resume()[1]] == ["completed", "cancelled"]
 
     asyncio.run(run())

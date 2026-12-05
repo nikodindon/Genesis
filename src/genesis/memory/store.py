@@ -1,0 +1,347 @@
+"""Private SQLite store. Each call opens a short-lived connection."""
+
+import json
+import os
+import sqlite3
+import stat
+from collections.abc import Iterator
+from contextlib import closing, contextmanager
+from datetime import UTC, datetime
+from pathlib import Path
+from uuid import uuid4
+
+from genesis.memory.privacy import redact
+from genesis.memory.schema import migrate
+from genesis.presentation import terminal_text
+
+
+class StorageError(Exception):
+    """Safe diagnostic; never contains stored content or an SQL statement."""
+
+
+def now() -> str:
+    return datetime.now(UTC).isoformat(timespec="microseconds")
+
+
+def clean(text: str) -> str:
+    return redact(terminal_text(text))
+
+
+def data_path() -> Path:
+    if path := os.environ.get("GENESIS_DATA_DIR"):
+        return Path(path).expanduser()
+    xdg = Path(os.environ.get("XDG_DATA_HOME", ""))
+    return (xdg if xdg.is_absolute() else Path.home() / ".local" / "share") / "genesis"
+
+
+def _private_directory(path: Path) -> None:
+    path.mkdir(mode=0o700, parents=True, exist_ok=True)
+    info = path.lstat()
+    if not stat.S_ISDIR(info.st_mode) or (
+        os.name == "posix" and (info.st_uid != os.getuid() or info.st_mode & 0o077)
+    ):
+        raise StorageError("Genesis data directory must be private (mode 0700 on Unix).")
+
+
+def _private_file(path: Path, *, exclusive: bool = False) -> None:
+    flags = os.O_RDWR | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+    if path.is_symlink():
+        raise StorageError("Memory files cannot be symbolic links.")
+    fd = os.open(path, flags | (os.O_EXCL if exclusive else 0), 0o600)
+    try:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode) or (
+            os.name == "posix" and (info.st_uid != os.getuid() or info.st_mode & 0o077)
+        ):
+            raise StorageError("Genesis memory files must be private (mode 0600 on Unix).")
+    finally:
+        os.close(fd)
+
+
+class Store:
+    def __init__(self, directory: Path):
+        self.directory = directory.absolute()
+        self.path = self.directory / "memory.sqlite3"
+        self._ready = False
+
+    def initialize(self) -> None:
+        self._ready = False
+        try:
+            resolved = self.directory.resolve()
+            if any((path / ".git").exists() for path in (resolved, *resolved.parents)):
+                raise StorageError("Choose a Genesis data directory outside any Git worktree.")
+            _private_directory(self.directory)
+            _private_file(self.path)
+            with self._db(write=True, initializing=True) as db:
+                migrate(db)
+                self._event(db, "first_start", "Local memory initialized.", key="first_start")
+            self._ready = True
+        except OSError:
+            raise StorageError("Could not initialize the private Genesis data directory.") from None
+
+    @contextmanager
+    def _db(
+        self, *, write: bool = False, initializing: bool = False
+    ) -> Iterator[sqlite3.Connection]:
+        if not (self._ready or initializing):
+            raise StorageError("Private memory is unavailable. Check the directory and restart.")
+        try:
+            with (
+                closing(
+                    sqlite3.connect(self.path.absolute().as_uri() + "?mode=rw", uri=True)
+                ) as db,
+                db,
+            ):
+                db.row_factory = sqlite3.Row
+                db.execute("PRAGMA foreign_keys = ON")
+                db.execute("BEGIN IMMEDIATE" if write else "BEGIN")
+                yield db
+        except sqlite3.Error:
+            raise StorageError(
+                "Could not access SQLite memory (locked, invalid, or unwritable)."
+            ) from None
+
+    @staticmethod
+    def _require(cursor: sqlite3.Cursor) -> None:
+        if cursor.rowcount != 1:
+            raise StorageError("The selected record no longer exists.")
+
+    @staticmethod
+    def _event(db, kind, detail, *, source="Observed by Genesis", key=None) -> None:
+        db.execute(
+            "INSERT INTO chronicle(at,kind,detail,source,event_key) VALUES (?,?,?,?,?) "
+            "ON CONFLICT(event_key) DO NOTHING",
+            (now(), kind, clean(detail), source, key),
+        )
+
+    @staticmethod
+    def _set_active(db, session_id: str) -> None:
+        db.execute("INSERT OR REPLACE INTO settings VALUES ('active_session', ?)", (session_id,))
+
+    def _create(self, db, title: str) -> dict:
+        at = now()
+        session = dict(id=uuid4().hex, title=clean(title), created_at=at, updated_at=at)
+        db.execute("INSERT INTO sessions VALUES (:id,:title,:created_at,:updated_at)", session)
+        self._set_active(db, session["id"])
+        self._event(db, "session_created", f"Session {session['id']} created.")
+        return session
+
+    def new(self, title: str = "Untitled conversation") -> dict:
+        with self._db(write=True) as db:
+            return self._create(db, title)
+
+    def sessions(self) -> list[dict]:
+        with self._db() as db:
+            return [
+                dict(row)
+                for row in db.execute("SELECT * FROM sessions ORDER BY updated_at DESC,id")
+            ]
+
+    def resume(self, session_id: str | None = None) -> tuple[dict, list[dict]]:
+        with self._db(write=True) as db:
+            session = (
+                db.execute("SELECT * FROM sessions WHERE id = ?", (session_id,)).fetchone()
+                if session_id is not None
+                else db.execute(
+                    "SELECT sessions.* FROM settings JOIN sessions ON sessions.id = settings.value "
+                    "WHERE settings.key = 'active_session'"
+                ).fetchone()
+            )
+            if session is None and session_id is not None:
+                raise StorageError("The requested session does not exist.")
+            if session is None:
+                session = db.execute(
+                    "SELECT * FROM sessions ORDER BY updated_at DESC LIMIT 1"
+                ).fetchone()
+            if session is None:
+                return self._create(db, "Untitled conversation"), []
+            self._set_active(db, session["id"])
+            at = now()
+            db.execute("UPDATE sessions SET updated_at=? WHERE id=?", (at, session["id"]))
+            return dict(session) | {"updated_at": at}, self._turns(db, session["id"])
+
+    @staticmethod
+    def _turns(db, session_id: str) -> list[dict]:
+        return [
+            dict(row)
+            for row in db.execute(
+                "SELECT * FROM turns WHERE session_id = ? ORDER BY id", (session_id,)
+            )
+        ]
+
+    def rename(self, session_id: str, title: str) -> None:
+        with self._db(write=True) as db:
+            self._require(
+                db.execute(
+                    "UPDATE sessions SET title=?,updated_at=? WHERE id=?",
+                    (clean(title), now(), session_id),
+                )
+            )
+
+    def delete(self, session_id: str) -> None:
+        with self._db(write=True) as db:
+            self._require(db.execute("DELETE FROM sessions WHERE id=?", (session_id,)))
+            db.execute("DELETE FROM settings WHERE key='active_session' AND value=?", (session_id,))
+
+    def begin(self, session_id: str, prompt: str, provider: str, model: str) -> int:
+        with self._db(write=True) as db:
+            at = now()
+            self._require(
+                db.execute("UPDATE sessions SET updated_at=? WHERE id=?", (at, session_id))
+            )
+            cursor = db.execute(
+                "INSERT INTO turns(session_id,prompt,provider,model,started_at,status) "
+                "VALUES (?,?,?,?,?,'interrupted')",
+                (session_id, clean(prompt), clean(provider), clean(model), at),
+            )
+            return cursor.lastrowid
+
+    def finish(self, turn_id: int, reply: str, status: str) -> None:
+        with self._db(write=True) as db:
+            at = now()
+            self._require(
+                db.execute(
+                    "UPDATE turns SET reply=?,status=?,finished_at=? "
+                    "WHERE id=? AND finished_at IS NULL",
+                    (clean(reply), status, at, turn_id),
+                )
+            )
+            db.execute(
+                "UPDATE sessions SET updated_at=? "
+                "WHERE id=(SELECT session_id FROM turns WHERE id=?)",
+                (at, turn_id),
+            )
+            if status == "completed":
+                provider, model = db.execute(
+                    "SELECT provider,model FROM turns WHERE id=?", (turn_id,)
+                ).fetchone()
+                self._event(
+                    db,
+                    "first_completed_response",
+                    f"Completed response: {provider} / {model}.",
+                    key="first_completed_response",
+                )
+
+    def memories(self) -> list[dict]:
+        with self._db() as db:
+            return [dict(row) for row in db.execute("SELECT * FROM memories ORDER BY id")]
+
+    def remember(self, text: str, memory_id: int | None = None) -> int:
+        with self._db(write=True) as db:
+            at = now()
+            if memory_id is None:
+                return db.execute(
+                    "INSERT INTO memories(text,created_at,updated_at) VALUES (?,?,?)",
+                    (clean(text), at, at),
+                ).lastrowid
+            self._require(
+                db.execute(
+                    "UPDATE memories SET text=?,updated_at=? WHERE id=?",
+                    (clean(text), at, memory_id),
+                )
+            )
+            return memory_id
+
+    def forget(self, memory_id: int) -> None:
+        with self._db(write=True) as db:
+            self._require(db.execute("DELETE FROM memories WHERE id=?", (memory_id,)))
+
+    def record(self, kind: str, title: str, body: str, source: str) -> int:
+        """Store a dated claim or project record, not a live system inspection."""
+        with self._db(write=True) as db:
+            return db.execute(
+                "INSERT INTO records(kind,title,body,recorded_at,source) VALUES (?,?,?,?,?)",
+                (kind, clean(title), clean(body), now(), clean(source)),
+            ).lastrowid
+
+    def chronicle(self) -> list[dict]:
+        with self._db() as db:
+            return [
+                dict(row)
+                for row in db.execute("SELECT at,kind,detail,source FROM chronicle ORDER BY at,id")
+            ]
+
+    def event(self, detail: str, *, kind: str = "manual") -> None:
+        with self._db(write=True) as db:
+            self._event(
+                db, kind, detail, source="User entry" if kind == "manual" else "Observed by Genesis"
+            )
+
+    def _output(self, stem: str, extension: str, text: str | None = None) -> Path:
+        path = self.directory / "exports" / f"{stem}-{uuid4().hex[:12]}.{extension}"
+        try:
+            _private_directory(path.parent)
+            _private_file(path, exclusive=True)
+            try:
+                if text is not None:
+                    path.write_text(text, encoding="utf-8")
+                else:
+                    with (
+                        closing(sqlite3.connect(self.path)) as source,
+                        closing(sqlite3.connect(path)) as copy,
+                    ):
+                        source.backup(copy)
+            except BaseException:
+                path.unlink(missing_ok=True)
+                raise
+        except (OSError, sqlite3.Error):
+            raise StorageError("Could not create a private export or backup.") from None
+        return path
+
+    def backup(self) -> Path:
+        if not self._ready:
+            raise StorageError("Private memory is unavailable.")
+        return self._output("genesis-backup", "sqlite3")
+
+    def export(self, session_id: str, format: str) -> Path:
+        if format not in {"md", "json"}:
+            raise StorageError("Export format must be md or json.")
+        with self._db() as db:
+            row = db.execute("SELECT * FROM sessions WHERE id=?", (session_id,)).fetchone()
+            if row is None:
+                raise StorageError("The requested session does not exist.")
+            session, turns = dict(row), self._turns(db, session_id)
+        if format == "json":
+            text = (
+                json.dumps({"session": session, "turns": turns}, ensure_ascii=False, indent=2)
+                + "\n"
+            )
+        else:
+
+            def quoted(value: str) -> str:
+                return "\n".join("    " + line for line in (value.splitlines() or [""]))
+
+            parts = [
+                "# Genesis conversation",
+                quoted(session["title"]),
+                f"ID: {session_id}",
+                f"Created: {session['created_at']} · Updated: {session['updated_at']}",
+            ]
+            for turn in turns:
+                parts.extend(
+                    [
+                        f"## User · {turn['started_at']}",
+                        quoted(turn["prompt"]),
+                        f"## Genesis · {turn['status']}",
+                        quoted(f"{turn['provider']} / {turn['model']}"),
+                        quoted(turn["reply"]),
+                    ]
+                )
+            text = "\n\n".join(parts) + "\n"
+        return self._output(f"session-{session_id}", format, text)
+
+    def export_chronicle(self) -> Path:
+        parts = ["# Genesis Chronicle"]
+        for event in self.chronicle():
+            parts.append(
+                "\n".join(
+                    [
+                        f"## {event['at']} · {event['kind']}",
+                        "",
+                        f"Source: {event['source']}",
+                        "",
+                        *["    " + line for line in event["detail"].splitlines()],
+                    ]
+                )
+            )
+        return self._output("chronicle", "md", "\n\n".join(parts) + "\n")

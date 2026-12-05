@@ -33,6 +33,10 @@ LiteLLM may route to OpenRouter or other configured models; llama-server may run
 
 ### Acceptance criteria
 
-First Contact verified live login, model discovery, credential reuse, and completed streams on December 5, 2026. Effective live token rotation and revocation are still to be checked. Awakening exposes the providers in the TUI and asks for confirmation before reusing existing session history with a different provider. Explicit selections are stored separately from credentials; conversation history stays in RAM.
+First Contact verified live login, model discovery, credential reuse, and completed streams on December 5, 2026. Effective live token rotation and revocation are still to be checked. Awakening's real ChatGPT TUI was validated on Linux, including context and model switching; both LAN providers remain to be checked.
 
-Remaining live checks: the self-hosted VM flow, the TUI on a Linux console, and explicit switching to LiteLLM or llama-server without losing Genesis history. Simulated tests cover switching, stream errors, and credential isolation.
+## Remembrance: local memory
+
+`genesis.memory.store` has no Textual or provider dependency. `genesis.memory.schema` defines transactional `PRAGMA user_version` migrations. The TUI runs SQLite operations in worker threads with short-lived connections. A turn is saved before inference with an interrupted default; successful completion commits the reply before adding it to runtime context. Cancelled, failed, and interrupted turns stay in the local transcript only.
+
+The runtime builds a bounded suffix of completed turns, independently of the full transcript. It never includes explicit user memories. TUI permission to replay saved context is limited to the session, destination and turns shared during the current app run. Configuration selections and OAuth credentials are stored outside the database. Chronicle entries distinguish observed events, manual entries and the imported owner report for First Contact. System/project records are dated and sourced notes, not observations of present machine state; there is no automatic collector or memory extractor yet.

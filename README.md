@@ -8,7 +8,7 @@ Rather than providing a predefined desktop full of applications, Genesis explore
 
 > Start with almost nothing. Build everything together.
 
-**Project status — Awakening:** the TUI supports conversations, streaming, and model/provider selection. First Contact's separate Linux diagnostic has completed real ChatGPT plan requests. Token rotation, live LAN validation, and VM startup integration remain pending. Genesis does not manage Linux or execute agent tools.
+**Project status — Remembrance:** the TUI saves sessions locally with SQLite. Awakening's TUI was verified on Linux with real ChatGPT plan conversations, context retention, model switching, `/new`, and return to Bash. Live token rotation, both LAN providers, and VM startup integration remain pending. Genesis does not manage Linux or execute agent tools.
 
 ## Principles
 
@@ -37,7 +37,7 @@ TTY1: Genesis TUI  SSH / Bash       Diagnostic CLI
            Genesis runtime
                   |
                   +-- Provider interface: OpenAI OAuth / LiteLLM / llama.cpp
-                  +-- Genesis memory: SQLite (planned)
+                  +-- Genesis memory: local SQLite
 ```
 
 The TUI, agent runtime, and Linux system are separate layers. The first milestone is a working development VM with independent console and SSH access.
@@ -67,7 +67,7 @@ The TUI, agent runtime, and Linux system are separate layers. The first mileston
 └── README.md
 ```
 
-## Quick start: Genesis Awakening
+## Quick start: Genesis Remembrance
 
 Requirements: Python 3.11 or newer.
 
@@ -100,10 +100,28 @@ On Linux, Genesis reuses the default credentials from `genesis-contact`. If you 
 | `/models` or **F2** | Refresh the active catalog and pick a model |
 | `/providers` or **F3** | Pick a provider; confirm before carrying history to another provider |
 | `/status` | Show current connection, model, and runtime state |
-| `/new` | Start a new conversation, with confirmation if needed |
+| `/new [TITLE]` | Start a new saved conversation without deleting the former one |
 | `/exit` | Return to your shell |
 
-**Ctrl+C** cancels the active operation or exits when idle. Incomplete responses are visibly marked and excluded from subsequent conversation context. The panel shows time to first displayed text and total duration; it does not estimate token throughput. Conversations are kept only in memory. Explicit provider/model choices are saved in `~/.local/state/genesis/selection.json` (or under `$XDG_STATE_HOME`).
+**Ctrl+C** cancels a generation or exits when idle. Incomplete responses are visibly marked and excluded from subsequent conversation context. The panel shows time to first displayed text and total duration; it does not estimate token throughput. Explicit provider/model choices are saved in `~/.local/state/genesis/selection.json` (or under `$XDG_STATE_HOME`).
+
+### Local sessions, memories, and Chronicle
+
+| Command | Action |
+|---|---|
+| `/sessions`, `/resume [ID]` | Pick a saved session, or resume by unique ID/prefix |
+| `/rename TITLE`, `/delete` | Rename the active session, or delete it after confirmation |
+| `/export [md\|json]` | Export the entire session, with generation statuses and model/provider metadata |
+| `/remember TEXT`, `/remember #ID TEXT` | Add or edit an explicit user memory |
+| `/memory`, `/forget ID` | Read or delete a user memory; these are never sent to providers |
+| `/chronicle`, `/chronicle add TEXT`, `/chronicle export` | Read the historical journal, add a dated manual event, or export Markdown |
+| `/backup` | Write a consistent SQLite snapshot using SQLite's backup API |
+
+Genesis resumes the last active session on launch. The TUI shows the latest 40 turns and exports the complete history. The model receives at most the latest 12 consecutive completed turns within a 24,000-character budget including the new prompt. This is a conservative character limit, not a provider token limit. Genesis reports when part of the history is omitted and asks before sending previously unshared turns to a destination, including on the first reuse after restart. A failed or cancelled turn can keep partial text; a hard interruption retains the started prompt and interruption status, but may lose buffered response text.
+
+Data lives in `$XDG_DATA_HOME/genesis` or `~/.local/share/genesis` by default. Override with `GENESIS_DATA_DIR`, using a dedicated directory outside Git with owner-only permissions (Unix: `0700`, files `0600`). Exports and snapshots are saved under `exports/` there. Credentials remain outside SQLite. Recognizable credential patterns are redacted on save and from prompts before sending, but this is not a comprehensive secret detector: **never paste secrets into a prompt, title, memory, or Chronicle entry**. The store is private, not encrypted. Logical deletion does not erase existing backups or exports.
+
+Use `/backup` rather than copying the open `memory.sqlite3` file: the snapshot includes committed transactions even if the source uses WAL. To restore, quit Genesis, make a **new** private data directory, copy the snapshot to `memory.sqlite3` inside it with mode `0600`, then launch with `GENESIS_DATA_DIR` pointing to that directory. Backups and exports may contain private conversations and should be protected accordingly.
 
 ## QEMU development VM
 

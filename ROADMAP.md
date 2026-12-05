@@ -56,7 +56,8 @@ The roadmap describes intended milestones. A checkbox should only be marked comp
 - [ ] Handle network errors, rate limits, and unavailable models.
 - [ ] Add direct llama-server compatibility for local and LAN endpoints.
 - [x] Add explicit provider switching without losing local conversation history (tested with fake providers).
-- [ ] Verify the full TUI flow on a real Linux console and both LAN endpoints.
+- [x] Verify startup, real ChatGPT conversation, context, model switching, `/new`, and return to Bash on a Linux laptop (`8658f36`).
+- [ ] Verify both LAN endpoints in the live TUI.
 - [ ] Test all three backends with mocked responses and separately with real credentials/endpoints; never silently fall back to billed API usage.
 - [ ] Keep credentials out of source control.
 
@@ -73,10 +74,13 @@ The roadmap describes intended milestones. A checkbox should only be marked comp
 
 **Exit criteria:** the agent can safely inspect and modify a restricted workspace.
 
-## Phase 5 — Persistent memory
-- [ ] Design SQLite schema and migrations.
-- [ ] Persist sessions and messages.
-- [ ] Resume previous sessions.
+## Phase 5 — Persistent memory (Remembrance)
+- [x] Implement versioned SQLite migrations, private local storage, and a WAL-safe backup command.
+- [x] Persist and resume sessions and turn status; add rename, deletion, and Markdown/JSON export.
+- [x] Store explicit, editable local-only user memories and dated Chronicle events with provenance.
+- [x] Bound model context separately from stored history and confirm unshared history before sending.
+- [x] Add storage foundations for system inventory, projects, decisions, tasks, and environment changes.
+- [ ] Verify resume after reboot using the real TUI.
 - [ ] Store project records and decisions.
 - [ ] Store system inventory snapshots.
 - [ ] Add searchable memory and session summaries.

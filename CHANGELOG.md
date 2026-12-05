@@ -2,11 +2,17 @@
 
 All notable changes to Genesis will be documented here.
 
-## Unreleased — Awakening
+## Unreleased — Remembrance
+
+- Added private local SQLite sessions, automatic resume, complete turn metadata and status, Markdown/JSON exports, and consistent SQLite backups.
+- Added explicit local user memories, dated Chronicle entries with provenance, rudimentary storage for future project/system records, and bounded context with permission before sharing saved turns.
+
+## Awakening
 
 - Connected the Textual console to the Genesis runtime: streaming, cancellation, in-memory history, model/provider pickers, and saved selections.
 - Reused the First Contact OAuth store and exposed separate LiteLLM and llama-server configurations, without automatic fallback.
 - Added connection status, elapsed response times, and plain-text rendering of model output. Incomplete streams are kept out of conversation history.
+- Commit `8658f36` was validated on the owner's Linux GTX 1050 laptop: startup, real ChatGPT conversation, context continuity, changing models, `/new`, and exiting to Bash. LiteLLM, llama-server, and real token rotation are still unverified.
 
 ## First Contact — 2026-12-05
 
