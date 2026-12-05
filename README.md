@@ -12,9 +12,9 @@ Rather than providing a predefined desktop full of applications, Genesis explore
 
 > **Signing in from a headless VM?** Follow the [tested Windows/QEMU OAuth walkthrough (French)](docs/development/OAUTH_QEMU.md). Use `genesis-contact login` over SSH, copy the authorization URL from Bash, forward the exact dynamic callback port, then open the Windows browser. This path succeeded on December 5, 2026; automatic TTY1 startup and full VM acceptance remain pending.
 
-PowerShell 5.1 users with SSH key authentication can try `scripts/qemu/windows/connect-oauth.ps1`; validation on Windows is pending. See the [native console guide](docs/development/CONSOLE.md) and the [Day Zero acceptance checklist](docs/development/DAY_ZERO.md).
+PowerShell 5.1 users with SSH key authentication can try `scripts/qemu/windows/connect-oauth.ps1`; the owner reports successful sign-in on Windows; cancellation and renewal in the VM remain to be qualified. See the [native console guide](docs/development/CONSOLE.md) and the [Day Zero acceptance checklist](docs/development/DAY_ZERO.md).
 
-**Project status — First Boot Polish:** Debian/QEMU boot, manual tunneled OAuth and a live Luna tool round trip were verified on Windows 11 by the project owner. The new Windows helper, native console rendering and final Day Zero acceptance still need testing on that machine. Genesis cannot write files or launch commands on a model's behalf.
+**Project status — First Boot Polish:** Debian/QEMU boot, manual tunneled OAuth and a live Luna tool round trip were verified on Windows 11 by the project owner. The owner also reports successful Windows helper sign-in, native ASCII console, Luna/Sol tool calls, read-only Bubblewrap and independent TTYs. Final Day Zero acceptance remains pending. Genesis cannot write files or launch commands on a model's behalf.
 
 ## Try First Tools on Linux
 
@@ -63,6 +63,12 @@ saved-context consent rule. See [the security boundaries](docs/architecture/OVER
 - **Persistent evolution:** remember sessions, projects, decisions, and system state.
 - **User control:** sensitive system changes require explicit approval.
 - **Reproducibility:** record changes and make recovery possible.
+
+## Long-term vision
+
+**Console first · Keyboard first · Local first · AI native · Graphics on demand.**
+
+Genesis aims to support daily work through TTYs, optional local models, Nova-Atlas news and radio, Jellyfin/music, direct DRM/KMS games and video, and optional graphical sessions. After QEMU qualification, a persistent external USB installation is planned before any internal SSD migration. See [the console-first and portable vision](docs/architecture/CONSOLE_FIRST_VISION.md) and [roadmap](ROADMAP.md). These are future experiments, not shipped features.
 
 ## Initial architecture
 
