@@ -2,11 +2,14 @@
 
 import argparse
 import asyncio
+import json
+import os
 import re
 import sys
 import webbrowser
 from datetime import UTC, datetime
 from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
 
 import httpx
 
@@ -20,6 +23,43 @@ def _open_browser(url: str) -> None:
     print("Continue with ChatGPT in your browser.", file=sys.stderr, flush=True)
     if not webbrowser.open(url):
         print("Open this authorization link on this same machine:", url, file=sys.stderr)
+
+
+def _show_link(url: str) -> None:
+    print("Open this authorization link in your browser:", url, file=sys.stderr, flush=True)
+
+
+def _event(event: str, **fields) -> None:
+    print(json.dumps({"version": 1, "event": event, **fields}), flush=True)
+
+
+async def _connect_login(auth, *, consent: bool) -> int:
+    from genesis.auth.chatgpt import AUTHORIZATION_TIMEOUT
+
+    def announce(url: str) -> None:
+        redirect = urlsplit(parse_qs(urlsplit(url).query)["redirect_uri"][0])
+        _event("authorize", url=url, port=redirect.port, expires_in=AUTHORIZATION_TIMEOUT)
+
+    # SSH owns stdin. Its EOF ends the guest attempt and closes the OAuth listener.
+    loop = asyncio.get_running_loop()
+    reader = asyncio.StreamReader(limit=4096)
+    transport, _ = await loop.connect_read_pipe(
+        lambda: asyncio.StreamReaderProtocol(reader), sys.stdin.buffer
+    )
+    login = asyncio.create_task(auth.login(announce, consent=consent))
+    disconnect = asyncio.create_task(reader.read(1))
+    try:
+        await asyncio.wait((login, disconnect), return_when=asyncio.FIRST_COMPLETED)
+        if not login.done():
+            return 130
+        granted = await login
+        _event("result", status="signed_in" if granted else "consent_required")
+        return 0 if granted else 1
+    finally:
+        for task in (login, disconnect):
+            task.cancel()
+        transport.close()
+        await asyncio.gather(login, disconnect, return_exceptions=True)
 
 
 def _select(models: list[ModelInfo], requested: str | None) -> str:
@@ -53,6 +93,7 @@ def _parser() -> argparse.ArgumentParser:
     commands = parser.add_subparsers(dest="command", required=True)
     login = commands.add_parser("login", help="Continue with ChatGPT in the system browser")
     login.add_argument("--consent", action="store_true", help="explicitly request consent again")
+    login.add_argument("--ssh-json", action="store_true", help="private pipe for the SSH helper")
     commands.add_parser("status", help="show local session state without revealing secrets")
     commands.add_parser("renew", help="manually verify token rotation when allowed")
     commands.add_parser("models", help="list models available to the signed-in account")
@@ -73,10 +114,19 @@ async def _run(args: argparse.Namespace) -> int:
         auth = ChatGPTAuth(client, store)
         provider = OpenAIOAuth(client, auth.access_token)
         if args.command == "login":
-            if auth.status()["signed_in"] and not args.consent:
+            state = auth.status()
+            if args.ssh_json and state["signed_in"] and (state["consent"] or not args.consent):
+                _event(
+                    "result", status="already_signed_in" if state["consent"] else "consent_required"
+                )
+                return 0 if state["consent"] else 1
+            if args.ssh_json:
+                return await _connect_login(auth, consent=args.consent)
+            if state["signed_in"] and not args.consent:
                 print("Profile already signed in. Use status or renew.")
                 return 0
-            if await auth.login(_open_browser, consent=args.consent):
+            present = _show_link if os.getenv("GENESIS_OAUTH_HEADLESS") == "1" else _open_browser
+            if await auth.login(present, consent=args.consent):
                 print("Signed in. Using ChatGPT plan for eligible requests.")
             else:
                 print("Signed in, but ChatGPT plan usage was not granted.", file=sys.stderr)
@@ -134,6 +184,9 @@ def main() -> None:
     try:
         code = asyncio.run(_run(args))
     except ProviderError as error:
+        if getattr(args, "ssh_json", False):
+            _event("result", status="failed", kind=error.kind.name.lower())
+            raise SystemExit(1) from None
         suffix = f" (HTTP {error.status})" if error.status is not None else ""
         print(f"{error.kind}: {error}{suffix}", file=sys.stderr)
         code = 1

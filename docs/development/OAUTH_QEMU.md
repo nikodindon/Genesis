@@ -9,6 +9,33 @@
 - Client OpenSSH et navigateur sur Windows, compte ChatGPT éligible.
 - Fermer la TUI Genesis et annuler toute tentative OAuth précédente avec Ctrl+C puis /exit. Ne pas lancer deux tentatives simultanées.
 
+## Assistant PowerShell 5.1 — à valider sur Windows
+
+Mettre à jour et réinstaller Genesis dans la VM, puis vérifier une première fois
+l'empreinte SSH suivant le [guide First Boot](FIRST_BOOT.md). Configurer une clé
+SSH Windows (ou son agent) : `ssh -o BatchMode=yes -p 2222 genesis@127.0.0.1 true`
+doit réussir sans invite. Ne pas désactiver la vérification des clés d'hôte.
+
+Dans PowerShell, depuis le dépôt Windows à jour :
+
+```powershell
+.\scripts\qemu\windows\connect-oauth.ps1
+```
+
+Le script préserve un profil déjà connecté. Utiliser `-Consent` si le profil est
+connecté sans la permission plan, ou `-Profile NOM` pour une recette distincte
+(dans la VM, lancer ensuite Genesis avec `GENESIS_OPENAI_PROFILE=NOM`). Le script
+ouvre deux connexions SSH non interactives. Il reçoit l'URL en mémoire par un
+canal JSON privé, attend le transfert local exact puis ouvre le navigateur.
+Ctrl+C ferme les connexions ; la VM annule la tentative si le canal ferme.
+L'URL n'est pas affichée par le script ni écrite dans un fichier ; le navigateur
+reste soumis à ses propres règles d'historique et à la politique du poste.
+Le script n'exporte aucun credential de la VM. Ne jamais lancer `--ssh-json`
+pour l'enregistrer avec `Tee-Object`, une redirection fichier ou une transcription.
+
+En cas d'erreur, notamment si l'on utilise un mot de passe SSH, reprendre la
+procédure manuelle ci-dessous, déjà validée sur la machine Windows.
+
 ## 1. PowerShell A : lancer la connexion depuis Debian
 
 Sur Windows, ouvrir PowerShell :
@@ -86,10 +113,6 @@ Le même profil OAuth est réutilisé. Choisir un modèle effectivement proposé
 | Le navigateur ne s'ouvre pas dans Debian | Normal en mode sans bureau : copier le lien depuis la CLI et l'ouvrir sous Windows. |
 
 Pour diagnostiquer un tunnel, vérifier son écoute côté Windows avec `Get-NetTCPConnection -LocalPort $oauthPort -State Listen` dans une troisième fenêtre, et côté Debian avec `ss -ltn` dans une autre session SSH. Ne pas publier les URL temporaires, paramètres state/nonce, codes callback, identifiants d'hôte ou jetons. Ne pas copier le profil OAuth d'une autre machine. Ne pas utiliser TinyURL ou un service public équivalent.
-
-## Suite ergonomique (non implémentée)
-
-Un futur script Windows `connect-oauth.ps1` pourrait orchestrer la tentative SSH, lire le port et l'URL éphémères, ouvrir le tunnel puis le navigateur, gérer les délais et nettoyer les processus à la fin, sans stocker ni journaliser l'URL. Conserver la CLI comme solution de dépannage. Un QR code seul ne résout pas la redirection loopback d'un téléphone.
 
 La procédure officielle de transfert de profil dédié reste une solution de repli décrite dans [First Boot](FIRST_BOOT.md), mais n'a pas été utilisée lors de cette recette.
 
