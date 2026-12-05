@@ -29,6 +29,11 @@ INSTALLED = {
     "sandbox.py": f"{SANDBOX_ROOT}/genesis/forge/sandbox.py",
     "schema.py": f"{SANDBOX_ROOT}/genesis/tools/schema.py",
 }
+SERVICE_FILES = {
+    "forge-service-witness.py": f"{SANDBOX_ROOT}/forge-service-witness.py",
+    "forge-service-witness.service": "/etc/systemd/system/forge-service-witness.service",
+    "forge-service-loss.conf": "/etc/systemd/system/forge-cgroup-probe.service.d/loss.conf",
+}
 PACKAGES = {
     "bubblewrap_0.12.0-1~deb13u1_amd64.deb": (
         "70aca4fa8daeacb677ec00e8063eb586f08ae3d94b1f11e684370b5524c43431"
@@ -145,9 +150,12 @@ def install(
     keyring: Path,
     packages: Path | None = None,
     revision: str | None = None,
+    service_loss: bool = False,
 ) -> None:
     if directory.exists():
         raise ValueError("Refusing to install into an existing directory")
+    if service_loss and revision is None:
+        raise ValueError("The service-loss lab requires a pinned revision")
     if revision is not None:
         if packages is None or not re.fullmatch(r"[0-9a-f]{40}", revision):
             raise ValueError("--revision requires a full commit ID and --sandbox-packages")
@@ -179,6 +187,12 @@ def install(
         root_hash = f"$6${secrets.token_hex(8)}${digest}".encode("ascii")
         preseed = source_bytes(HERE / "forge-preseed.cfg", revision)
         files, extra = sandbox_bundle(packages, revision) if packages is not None else ({}, b"")
+        installed = dict(INSTALLED)
+        if service_loss:
+            installed.update(SERVICE_FILES)
+            for name, dest in SERVICE_FILES.items():
+                files[name] = source_bytes(HERE / name, revision)
+                extra += f" && install -D -m 0644 /{name} /target{dest}".encode("ascii")
         for name in ("forge-cgroup-probe.py", "forge-cgroup-probe.service"):
             files[name] = source_bytes(HERE / name, revision)
         provenance = None
@@ -189,7 +203,7 @@ def install(
                 "packages_sha256": PACKAGES,
                 "installed_sha256": {
                     dest: hashlib.sha256(files[name]).hexdigest()
-                    for name, dest in INSTALLED.items()
+                    for name, dest in installed.items()
                 },
             }
             files[PROVENANCE] = json.dumps(provenance, sort_keys=True).encode("ascii")
@@ -321,11 +335,15 @@ def main() -> None:
     installer.add_argument(
         "--revision", help="Pin the installed fixture bundle to a full Git commit"
     )
+    installer.add_argument("--service-loss", action="store_true", help="Install the crash witness")
     probe = sub.add_parser("measure")
     probe.add_argument("directory", type=Path)
     probe.add_argument("--sandbox", action="store_true", help="Require the sandbox fixture report")
     probe.add_argument("--expect-revision", help="Require matching host and guest provenance")
     probe.add_argument("--expect-profile", help="Require the same measured runtime fingerprint")
+    probe.add_argument(
+        "--service-loss", action="store_true", help="Require the unit crash evidence"
+    )
     args = parser.parse_args()
     if hasattr(os, "geteuid") and os.geteuid() == 0:
         parser.exit(1, "Do not run the lab as root.\n")
@@ -340,6 +358,7 @@ def main() -> None:
                 args.keyring.absolute(),
                 args.sandbox_packages,
                 args.revision,
+                args.service_loss,
             )
         else:
             result = measure(args.directory.absolute())
@@ -353,6 +372,7 @@ def main() -> None:
                 )
                 or checks.get("groups_removed") is not True
                 or (args.sandbox and result.get("sandbox", {}).get("pass") is not True)
+                or (args.service_loss and result.get("service_loss", {}).get("pass") is not True)
             ):
                 sys.exit(1)
     except (OSError, ValueError, subprocess.SubprocessError) as error:

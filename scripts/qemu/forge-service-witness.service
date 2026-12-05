@@ -1,0 +1,15 @@
+[Unit]
+Description=Independent witness for the disposable Forge service-loss test
+ConditionVirtualization=vm
+
+[Service]
+Type=exec
+User=forge-lab
+Group=forge-lab
+NoNewPrivileges=yes
+RuntimeDirectory=forge-service-witness
+RuntimeDirectoryMode=0700
+RuntimeMaxSec=40s
+MemoryMax=48M
+TasksMax=4
+ExecStart=/usr/bin/python3 -I -B /usr/local/lib/forge-sandbox/forge-service-witness.py

@@ -3,6 +3,7 @@
 import hashlib
 import json
 import os
+import runpy
 import subprocess
 import sys
 import time
@@ -168,6 +169,11 @@ def main() -> dict:
         for path, digest in provenance["installed_sha256"].items():
             if hashlib.sha256(Path(path).read_bytes()).hexdigest() != digest:
                 raise RuntimeError(f"Installed fixture file differs from transfer: {path}")
+    observer = Path("/usr/local/lib/forge-sandbox/forge-service-witness.py")
+    loss = None
+    if observer.is_file():
+        sys.path.insert(0, str(observer.parent))
+        loss = runpy.run_path(str(observer))["supervisor"]()
     report = {
         "kernel": os.uname().release,
         "debian_version": Path("/etc/debian_version").read_text().strip(),
@@ -175,13 +181,13 @@ def main() -> dict:
         "measurements": campaign(base),
     }
     if Path("/usr/local/lib/forge-sandbox/forge-sandbox-probe.py").is_file():
-        import runpy
-
         report["sandbox"] = runpy.run_path("/usr/local/lib/forge-sandbox/forge-sandbox-probe.py")[
             "campaign"
         ]()
     if provenance is not None:
         report["provenance"] = provenance
+    if loss is not None:
+        report["service_loss"] = loss
     return report
 
 

@@ -313,6 +313,7 @@ def run(
     cancel=lambda: False,
     observe=None,
     probe_one_task: bool = False,
+    probe_ready=None,
 ) -> dict:
     """The lab passes in-memory fixtures; no workspace intake or approval UI exists."""
     base = require_lab()
@@ -368,7 +369,14 @@ def run(
             if Path(f"/proc/{proc.pid}/cgroup").read_text().strip() != f"0::{CGROUP}/{group.name}":
                 raise RuntimeError("Launcher did not enter the execution cgroup")
             os.write(writer, b"!")
-            output, reason = supervise(proc, cancel, start + WALL_SECONDS, group, observe)
+
+            def observed(channel, data):
+                if observe is not None:
+                    observe(channel, data)
+                if probe_ready is not None and channel == "stdout" and data == b"ready\n":
+                    probe_ready(group)
+
+            output, reason = supervise(proc, cancel, start + WALL_SECONDS, group, observed)
         finally:
             os.close(reader)
             os.close(writer)
