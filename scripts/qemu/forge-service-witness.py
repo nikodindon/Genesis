@@ -123,7 +123,9 @@ def supervisor():
     import sys
 
     from genesis.forge.plan import Operation, manifest
-    from genesis.forge.sandbox import run, sample
+    from genesis.forge.prepared import execute_approved, prepare
+    from genesis.forge.sandbox import DEVELOPMENT, run, runtime_profile, sample
+    from genesis.tools.workspace import Workspace
 
     pending = STATE / "pending"
     if not pending.exists():
@@ -171,8 +173,32 @@ def supervisor():
     prior = wait("pending", 1)
     observation = wait("observed", 5)
     clean_start = not any(BASE.glob("job-*")) and not any(STAGING.glob("job-*"))
-    files = {"main.py": b"print('fresh-after-restart')\n"}
-    fresh = run(manifest(Operation.RUN, "main.py", files), files)
+    if not observation["pass"] or not clean_start:
+        store("done", {"pass": False})
+        return {**observation, "pass": False, "clean_restart": clean_start}
+    from tempfile import TemporaryDirectory
+
+    with TemporaryDirectory(prefix="workspace-", dir=STAGING) as directory:
+        root = Path(directory)
+        (root / "main.py").write_text(
+            "import helper, time\nstart = time.process_time()\n"
+            "while time.process_time() - start < 0.55: pass\nprint(helper.message)\n"
+        )
+        (root / "helper.py").write_text("message = 'fresh-after-restart'\n")
+        workspace = Workspace(root, ())
+        runtime = runtime_profile()["sha256"]
+        selection = prepare(
+            workspace,
+            Operation.RUN,
+            "main.py",
+            ("main.py", "helper.py"),
+            reviewed_runtime=runtime,
+            resources=DEVELOPMENT,
+        )
+        # Fixed test-only local approval, after the exact preview is available.
+        approved = selection.digest
+        (root / "helper.py").write_text("message = 'not-approved'\n")
+        fresh = execute_approved(selection, approved)
     result = {
         **observation,
         "new_supervisor": prior["supervisor"] != os.getpid(),
@@ -180,6 +206,9 @@ def supervisor():
         "clean_restart": clean_start,
         "pids_denials": prior["pids_denials"],
         "new_execution": fresh,
+        "development_approval_sha256": approved,
+        "development_runtime_sha256": runtime,
+        "development_used_frozen_dependency": fresh["stdout"] == "fresh-after-restart\n",
     }
     result["pass"] = (
         observation["pass"]

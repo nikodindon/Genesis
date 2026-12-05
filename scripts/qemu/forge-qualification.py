@@ -33,6 +33,9 @@ SERVICE_FILES = {
     "forge-service-witness.py": f"{SANDBOX_ROOT}/forge-service-witness.py",
     "forge-service-witness.service": "/etc/systemd/system/forge-service-witness.service",
     "forge-service-loss.conf": "/etc/systemd/system/forge-cgroup-probe.service.d/loss.conf",
+    "intake.py": f"{SANDBOX_ROOT}/genesis/forge/intake.py",
+    "prepared.py": f"{SANDBOX_ROOT}/genesis/forge/prepared.py",
+    "workspace.py": f"{SANDBOX_ROOT}/genesis/tools/workspace.py",
 }
 PACKAGES = {
     "bubblewrap_0.12.0-1~deb13u1_amd64.deb": (
@@ -191,7 +194,12 @@ def install(
         if service_loss:
             installed.update(SERVICE_FILES)
             for name, dest in SERVICE_FILES.items():
-                files[name] = source_bytes(HERE / name, revision)
+                path = (
+                    HERE.parents[1] / "src" / dest.removeprefix(f"{SANDBOX_ROOT}/")
+                    if name in {"intake.py", "prepared.py", "workspace.py"}
+                    else HERE / name
+                )
+                files[name] = source_bytes(path, revision)
                 extra += f" && install -D -m 0644 /{name} /target{dest}".encode("ascii")
         for name in ("forge-cgroup-probe.py", "forge-cgroup-probe.service"):
             files[name] = source_bytes(HERE / name, revision)

@@ -12,6 +12,7 @@ import subprocess
 import tempfile
 import time
 from contextlib import contextmanager
+from dataclasses import dataclass
 from pathlib import Path
 
 from genesis.forge.plan import Manifest, manifest
@@ -28,6 +29,18 @@ OUTPUT_CAP = 8192
 WALL_SECONDS = 3
 CPU_BUDGET_USEC = 350_000  # sampled, not a hard per-instruction boundary
 STAGING = Path("/run/forge-sandbox-lab")
+
+
+@dataclass(frozen=True, slots=True)
+class ResourceProfile:
+    cpu_quota_usec: int
+    cpu_budget_usec: int
+    memory_bytes: int
+    wall_seconds: int
+
+
+QUALIFICATION = ResourceProfile(20_000, CPU_BUDGET_USEC, 64 * 1024**2, WALL_SECONDS)
+DEVELOPMENT = ResourceProfile(50_000, 1_500_000, 96 * 1024**2, 6)
 
 
 def runtime_profile() -> dict:
@@ -274,7 +287,7 @@ def recover_interrupted() -> int:
     return len(groups)
 
 
-def supervise(proc, cancel, deadline, group, observe):
+def supervise(proc, cancel, deadline, group, observe, *, cpu_budget=CPU_BUDGET_USEC):
     output = {"stdout": bytearray(), "stderr": bytearray()}
     reason = None
     with selectors.DefaultSelector() as selector:
@@ -288,7 +301,7 @@ def supervise(proc, cancel, deadline, group, observe):
                 reason = "timeout"
                 break
             usage = sample(group / "cpu.stat", "usage_usec")
-            if usage is None or usage >= CPU_BUDGET_USEC:
+            if usage is None or usage >= cpu_budget:
                 reason = "measurement_unavailable" if usage is None else "cpu_limit"
                 break
             for key, _ in selector.select(0.03):
@@ -314,12 +327,20 @@ def run(
     observe=None,
     probe_one_task: bool = False,
     probe_ready=None,
+    resources: ResourceProfile = QUALIFICATION,
+    expected_runtime: str | None = None,
 ) -> dict:
     """The lab passes in-memory fixtures; no workspace intake or approval UI exists."""
     base = require_lab()
     sources = dict(sources)
     if manifest(approved.operation, approved.entry, sources) != approved:
         raise ValueError("Source manifest mismatch")
+    if resources not in (QUALIFICATION, DEVELOPMENT) or (
+        resources == DEVELOPMENT and expected_runtime is None
+    ):
+        raise ValueError("Resource profile unavailable")
+    if expected_runtime is not None and runtime_profile()["sha256"] != expected_runtime:
+        raise RuntimeError("Runtime fingerprint changed")
     start = time.monotonic()
     with tempfile.TemporaryDirectory(dir=STAGING, prefix="job-") as temp, seccomp() as filter_fd:
         for name, body in sources.items():
@@ -334,8 +355,8 @@ def run(
         reader, writer = os.pipe()
         try:
             for name, limit in {
-                "cpu.max": "20000 100000",
-                "memory.max": "67108864",
+                "cpu.max": f"{resources.cpu_quota_usec} 100000",
+                "memory.max": str(resources.memory_bytes),
                 "memory.swap.max": "0",
                 "pids.max": "1" if probe_one_task else "8",
             }.items():
@@ -376,7 +397,14 @@ def run(
                 if probe_ready is not None and channel == "stdout" and data == b"ready\n":
                     probe_ready(group)
 
-            output, reason = supervise(proc, cancel, start + WALL_SECONDS, group, observed)
+            output, reason = supervise(
+                proc,
+                cancel,
+                start + resources.wall_seconds,
+                group,
+                observed,
+                cpu_budget=resources.cpu_budget_usec,
+            )
         finally:
             os.close(reader)
             os.close(writer)
@@ -405,7 +433,7 @@ def run(
                 else "resource_limit"
                 if oom
                 else "cpu_limit"
-                if cpu >= CPU_BUDGET_USEC
+                if cpu >= resources.cpu_budget_usec
                 else "success"
                 if proc.returncode == 0
                 else "failed"
