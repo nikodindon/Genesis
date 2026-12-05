@@ -2,6 +2,11 @@
 
 All notable changes to Genesis will be documented here.
 
+## The Forge foundation (disabled)
+
+- Add a bounded manifest for exact Python source bytes and explicit dependencies, a read-only prerequisite diagnostic, and a fresh offline QEMU lab launcher.
+- `/forge` reports unavailability; no execution tools, backend, activation, schema changes or qualification claims. The owner confirmed the Workshop hotfix in native QEMU, including a Luna write followed by a completed response.
+
 ## Workshop Hardening Hotfix
 
 - Keep zero-width ASCII scrollbars but remove the stable gutter from the ASCII transcript. Textual 1.0 otherwise clips the transcript contents to zero columns. Modern terminals keep their existing gutter.

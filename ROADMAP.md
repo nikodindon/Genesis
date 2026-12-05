@@ -122,7 +122,9 @@ The roadmap describes intended milestones. A checkbox should only be marked comp
 - [x] Implement Workshop preview: explicitly enabled text mutations, local diff and approval, SQLite audit and controlled restore.
 - [x] Owner verified Workshop creation with Luna and Sol, approvals, editing and restore in Debian/QEMU without executing the files.
 - [x] Add deterministic repeat blocking and automated Workshop concurrency coverage.
-- [ ] Check the hardened transcript, diff and ASCII profile in the native QEMU console.
+- [x] Owner verified restored transcript, colored diffs and ASCII approvals in native QEMU.
+- [x] Add an inert Forge source manifest, prerequisite inventory and disposable VM recipe.
+- [ ] Implement immutable intake, independent sandbox launcher and external supervision.
 - [ ] Qualify Forge separately under an unprivileged disposable VM account; no model-driven program execution yet.
 
 ## Phase 8 — Daily-use environment / Console Workspace

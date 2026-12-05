@@ -1,6 +1,6 @@
 # The Builder I — The Workshop
 
-The owner verified the original Workshop in Debian 13 under QEMU/WHPX: Luna and Sol created Python files (0600), overwrite protection and refusal worked, edits and reverse diffs were approved, and restore and double read/disclose approval worked. No generated program ran. The hardening tests are synthetic; new rendering and live provider finalization have not been qualified in QEMU. Do not boot or modify the private Day Zero archive. Use a separate working QCOW2, and do not let two guests refresh the same OAuth profile.
+The owner verified Workshop in Debian 13 under QEMU/WHPX: Luna and Sol created Python files (0600), overwrite protection and refusal worked, edits and reverse diffs were approved, and restore and double read/disclose approval worked. The hotfix restored the transcript; ASCII approvals and colored diffs were verified. Luna created `workshop_final.py` in one successful call (171 ms execution), then completed the response. A subsequent edit took 62 ms, excluding approval. The special final continuation after repeated calls remains unverified with live providers. No generated program ran. Do not boot or modify the private Day Zero archive.
 
 ## Install and activate
 
@@ -158,6 +158,9 @@ reads those files as recovery instructions. Creation and edit are not atomic acr
 multiple calls.
 
 ## The Builder II — The Forge (not available)
+
+See [The Forge foundation and qualification plan](THE_FORGE.md) for the diagnostic
+and disposable VM preparation. `/forge` is informational only.
 
 The trusted reader/writer is **not** a sandbox qualified for arbitrary programs.
 There is no executor entry, capability flag, syntax-check tool or Python test-runner

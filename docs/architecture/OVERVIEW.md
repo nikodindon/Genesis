@@ -88,6 +88,15 @@ that response cannot dispatch tools. Adapters keep mutation arguments, local dif
 and recovery data out of the replayed tool calls. Outcome objects use fixed wording
 and distinguish a confirmed commit from an unknown disk state.
 
+## The Forge (not enabled)
+
+`genesis.forge` defines exact input manifests and a read-only prerequisite
+inventory. It cannot read a workspace for execution, approve or launch a process,
+or change provider tool definitions. Forge requires an independent sandbox and
+external cgroup supervision, an immutable staged copy and separate disclosure
+consent. See [the qualification plan](../development/THE_FORGE.md); the existing
+reader/writer is not an execution sandbox.
+
 ## Future console-first and portable architecture
 
 See [Console-first vision](CONSOLE_FIRST_VISION.md) for independent TTY workspaces, Nova-Atlas/Jellyfin clients, optional direct DRM/KMS graphics, local inference and speech, and external USB boot qualification. These are planned extensions; the current privilege boundaries remain unchanged.

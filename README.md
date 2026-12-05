@@ -14,7 +14,7 @@ Rather than providing a predefined desktop full of applications, Genesis explore
 
 PowerShell 5.1 users with SSH key authentication can try `scripts/qemu/windows/connect-oauth.ps1`; the owner reports successful sign-in on Windows; cancellation was also verified; effective renewal in the VM remains pending. See the [native console guide](docs/development/CONSOLE.md) and the [Day Zero acceptance checklist](docs/development/DAY_ZERO.md).
 
-**Project status — Workshop Hardening:** the owner verified Workshop creation, editing and restore in Debian/QEMU. The hardening adds deterministic repeat blocking and a synthetic concurrency recipe; the updated UI still needs a native-console check. Observer remains the default and command execution is disabled. See [The Builder guide](docs/development/THE_BUILDER.md). The verified [Day Zero backup](docs/development/DAY_ZERO.md) remains private and must not be used as the working disk.
+**Project status — Forge foundation (disabled):** the owner verified Workshop creation, editing, restore and the transcript hotfix in Debian/QEMU. Forge adds a source manifest and a read-only prerequisite diagnostic, but no program runner or execution tools. Observer remains the default. See [The Builder guide](docs/development/THE_BUILDER.md) and [Forge qualification plan](docs/development/THE_FORGE.md). The verified [Day Zero backup](docs/development/DAY_ZERO.md) remains private and must not be used as the working disk.
 
 ## Try First Tools on Linux
 
