@@ -160,6 +160,26 @@ def test_reuse_oauth_session_and_logout_never_falls_back(tmp_path):
     asyncio.run(run())
 
 
+def test_textual_captured_stdout_can_flush(tmp_path):
+    async def run():
+        app = build(tmp_path, Fake())
+        private_overrides = {
+            name
+            for name in vars(GenesisApp)
+            if name.startswith("_")
+            and not name.startswith("__")
+            and callable(getattr(GenesisApp, name))
+            and any(name in vars(base) for base in GenesisApp.__mro__[1:])
+        }
+        assert not private_overrides
+        async with app.run_test() as pilot:
+            print("test", flush=True)
+            await pilot.pause()
+            assert app.is_running
+
+    asyncio.run(run())
+
+
 def test_persistent_session_requires_consent_before_replaying_context(tmp_path):
     async def run():
         path = tmp_path / "private"

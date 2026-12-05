@@ -30,6 +30,17 @@ MIGRATIONS = (
            'First real inference with GPT-6 Luna: “Hello, Genesis!”; GPT-6.2 Sol also succeeded.',
            'Imported: project owner report, December 5, 2026', 'first_contact_import')""",
     ),
+    (
+        "ALTER TABLE turns ADD COLUMN generation_id TEXT",
+        "UPDATE turns SET generation_id = lower(hex(randomblob(16)))",
+        "CREATE UNIQUE INDEX turns_by_generation ON turns(generation_id)",
+        """CREATE TRIGGER turns_require_generation BEFORE INSERT ON turns
+           WHEN NEW.generation_id IS NULL OR length(NEW.generation_id) <> 32
+           BEGIN SELECT RAISE(ABORT, 'Missing generation identity'); END""",
+        """CREATE TRIGGER turns_keep_identity BEFORE UPDATE OF generation_id, session_id ON turns
+           WHEN NEW.generation_id IS NOT OLD.generation_id OR NEW.session_id IS NOT OLD.session_id
+           BEGIN SELECT RAISE(ABORT, 'Generation identity is immutable'); END""",
+    ),
 )
 
 

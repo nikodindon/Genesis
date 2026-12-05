@@ -8,7 +8,7 @@ Rather than providing a predefined desktop full of applications, Genesis explore
 
 > Start with almost nothing. Build everything together.
 
-**Project status — Remembrance:** the TUI saves sessions locally with SQLite. Awakening's TUI was verified on Linux with real ChatGPT plan conversations, context retention, model switching, `/new`, and return to Bash. Live token rotation, both LAN providers, and VM startup integration remain pending. Genesis does not manage Linux or execute agent tools.
+**Project status — Remembrance:** the TUI saves sessions locally with SQLite. Real ChatGPT conversations, restart/resume, and automatic OAuth token renewal were verified on Linux. Both LAN providers and VM startup integration remain pending. Genesis does not manage Linux or execute agent tools.
 
 ## Principles
 
@@ -122,6 +122,8 @@ Genesis resumes the last active session on launch. The TUI shows the latest 40 t
 Data lives in `$XDG_DATA_HOME/genesis` or `~/.local/share/genesis` by default. Override with `GENESIS_DATA_DIR`, using a dedicated directory outside Git with owner-only permissions (Unix: `0700`, files `0600`). Exports and snapshots are saved under `exports/` there. Credentials remain outside SQLite. Recognizable credential patterns are redacted on save and from prompts before sending, but this is not a comprehensive secret detector: **never paste secrets into a prompt, title, memory, or Chronicle entry**. The store is private, not encrypted. Logical deletion does not erase existing backups or exports.
 
 Use `/backup` rather than copying the open `memory.sqlite3` file: the snapshot includes committed transactions even if the source uses WAL. To restore, quit Genesis, make a **new** private data directory, copy the snapshot to `memory.sqlite3` inside it with mode `0600`, then launch with `GENESIS_DATA_DIR` pointing to that directory. Backups and exports may contain private conversations and should be protected accordingly.
+
+**One TUI per local data directory.** A second `genesis` process using the same directory exits with a clear error; use a different `GENESIS_DATA_DIR` to run a separate instance. The OS releases the lock on exit or crash; do not remove `instance.lock` while Genesis is running. Close any older Genesis process before upgrading to SQLite schema v3, since older releases do not follow this lock. Editing the live database externally and sharing it across machines or over a network filesystem are unsupported.
 
 ## QEMU development VM
 
@@ -287,7 +289,7 @@ In the browser, choose your ChatGPT account and workspace, authorize **Genesis**
 
 To check persistence, open a new terminal, reactivate `.venv`, and run `genesis-contact status` and `genesis-contact models` without signing in again. `genesis-contact renew` tests rotation when the authorization server allows it; if it is too early, retry later. Normal requests renew automatically near expiry. `genesis-contact logout` attempts revocation before clearing local tokens, and reports if remote revocation could not be confirmed. The private Linux store is `~/.config/genesis/auth/`; do not copy it into a workspace or back it up with project data.
 
-On December 5, 2026, the initial Linux trial verified login, consent, catalog discovery, credential reuse, and real completed responses from GPT-6 Luna and GPT-6.2 Sol. Effective token rotation has not been verified against the live service. The diagnostic remains focused on OpenAI OAuth; select LAN providers in the TUI.
+On December 5, 2026, the initial Linux trial verified login, consent, catalog discovery, credential reuse, and real completed responses from GPT-6 Luna and GPT-6.2 Sol. The later Remembrance recipe verified effective automatic renewal without signing out. The diagnostic remains focused on OpenAI OAuth; select LAN providers in the TUI.
 
 ## Development
 

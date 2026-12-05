@@ -1,11 +1,13 @@
 """Private SQLite store. Each call opens a short-lived connection."""
 
+import errno
 import json
 import os
 import sqlite3
 import stat
 from collections.abc import Iterator
 from contextlib import closing, contextmanager
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from uuid import uuid4
@@ -17,6 +19,17 @@ from genesis.presentation import terminal_text
 
 class StorageError(Exception):
     """Safe diagnostic; never contains stored content or an SQL statement."""
+
+
+class ObsoleteGeneration(StorageError):
+    """The original turn no longer accepts a result."""
+
+
+@dataclass(frozen=True)
+class Generation:
+    turn_id: int
+    session_id: str
+    generation_id: str
 
 
 def now() -> str:
@@ -49,13 +62,30 @@ def _private_file(path: Path, *, exclusive: bool = False) -> None:
         raise StorageError("Memory files cannot be symbolic links.")
     fd = os.open(path, flags | (os.O_EXCL if exclusive else 0), 0o600)
     try:
-        info = os.fstat(fd)
-        if not stat.S_ISREG(info.st_mode) or (
-            os.name == "posix" and (info.st_uid != os.getuid() or info.st_mode & 0o077)
-        ):
-            raise StorageError("Genesis memory files must be private (mode 0600 on Unix).")
+        _check_private_file(fd)
     finally:
         os.close(fd)
+
+
+def _check_private_file(fd: int) -> None:
+    info = os.fstat(fd)
+    if not stat.S_ISREG(info.st_mode) or (
+        os.name == "posix" and (info.st_uid != os.getuid() or info.st_mode & 0o077)
+    ):
+        raise StorageError("Genesis memory files must be private (mode 0600 on Unix).")
+
+
+def _lock_file(fd: int) -> None:
+    if os.name == "posix":
+        import fcntl
+
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    elif os.name == "nt":
+        import msvcrt
+
+        msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+    else:
+        raise StorageError("Exclusive local memory is not supported on this platform.")
 
 
 class Store:
@@ -64,13 +94,49 @@ class Store:
         self.path = self.directory / "memory.sqlite3"
         self._ready = False
 
+    def _prepare_directory(self) -> None:
+        resolved = self.directory.resolve()
+        if any((path / ".git").exists() for path in (resolved, *resolved.parents)):
+            raise StorageError("Choose a Genesis data directory outside any Git worktree.")
+        _private_directory(self.directory)
+
+    @contextmanager
+    def exclusive_instance(self) -> Iterator[None]:
+        """Hold an OS lease for the lifetime of the CLI/TUI, including migrations."""
+        try:
+            self._prepare_directory()
+            path = self.directory / "instance.lock"
+            if path.is_symlink():
+                raise StorageError("The Genesis instance lock cannot be a symbolic link.")
+            flags = os.O_RDWR | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0)
+            fd = os.open(path, flags | getattr(os, "O_NONBLOCK", 0), 0o600)
+        except OSError:
+            raise StorageError("Could not open the private Genesis instance lock.") from None
+        try:
+            _check_private_file(fd)
+            try:
+                _lock_file(fd)
+            except BlockingIOError:
+                raise StorageError(
+                    "Another Genesis instance is using this data directory. "
+                    "Close it or choose a separate GENESIS_DATA_DIR."
+                ) from None
+            except OSError as error:
+                if os.name == "nt" and error.errno == errno.EACCES:
+                    raise StorageError(
+                        "Another Genesis instance is using this data directory. "
+                        "Close it or choose a separate GENESIS_DATA_DIR."
+                    ) from None
+                raise StorageError("Could not lock the Genesis data directory.") from None
+            yield
+        finally:
+            # Keep the file in place: unlinking the inode would allow a second lock.
+            os.close(fd)
+
     def initialize(self) -> None:
         self._ready = False
         try:
-            resolved = self.directory.resolve()
-            if any((path / ".git").exists() for path in (resolved, *resolved.parents)):
-                raise StorageError("Choose a Genesis data directory outside any Git worktree.")
-            _private_directory(self.directory)
+            self._prepare_directory()
             _private_file(self.path)
             with self._db(write=True, initializing=True) as db:
                 migrate(db)
@@ -183,37 +249,46 @@ class Store:
             self._require(db.execute("DELETE FROM sessions WHERE id=?", (session_id,)))
             db.execute("DELETE FROM settings WHERE key='active_session' AND value=?", (session_id,))
 
-    def begin(self, session_id: str, prompt: str, provider: str, model: str) -> int:
+    def begin(self, session_id: str, prompt: str, provider: str, model: str) -> Generation:
         with self._db(write=True) as db:
             at = now()
+            generation_id = uuid4().hex
             self._require(
                 db.execute("UPDATE sessions SET updated_at=? WHERE id=?", (at, session_id))
             )
             cursor = db.execute(
-                "INSERT INTO turns(session_id,prompt,provider,model,started_at,status) "
-                "VALUES (?,?,?,?,?,'interrupted')",
-                (session_id, clean(prompt), clean(provider), clean(model), at),
+                "INSERT INTO turns(session_id,prompt,provider,model,started_at,status,"
+                "generation_id) "
+                "VALUES (?,?,?,?,?,'interrupted',?)",
+                (session_id, clean(prompt), clean(provider), clean(model), at, generation_id),
             )
-            return cursor.lastrowid
+            return Generation(cursor.lastrowid, session_id, generation_id)
 
-    def finish(self, turn_id: int, reply: str, status: str) -> None:
+    def finish(self, turn: Generation, reply: str, status: str) -> None:
         with self._db(write=True) as db:
             at = now()
-            self._require(
-                db.execute(
-                    "UPDATE turns SET reply=?,status=?,finished_at=? "
-                    "WHERE id=? AND finished_at IS NULL",
-                    (clean(reply), status, at, turn_id),
-                )
+            identity = (turn.turn_id, turn.session_id, turn.generation_id)
+            target = "id=? AND session_id=? AND generation_id=?"
+            cursor = db.execute(
+                "UPDATE turns SET reply=?,status=?,finished_at=? "
+                f"WHERE {target} AND status='interrupted' AND finished_at IS NULL",
+                (clean(reply), status, at, *identity),
             )
+            if cursor.rowcount != 1:
+                exists = db.execute(f"SELECT 1 FROM turns WHERE {target}", identity).fetchone()
+                raise ObsoleteGeneration(
+                    "This generation was already finalized."
+                    if exists
+                    else "This generation no longer matches an existing turn "
+                    "(session removed or stale)."
+                )
             db.execute(
-                "UPDATE sessions SET updated_at=? "
-                "WHERE id=(SELECT session_id FROM turns WHERE id=?)",
-                (at, turn_id),
+                "UPDATE sessions SET updated_at=? WHERE id=?",
+                (at, turn.session_id),
             )
             if status == "completed":
                 provider, model = db.execute(
-                    "SELECT provider,model FROM turns WHERE id=?", (turn_id,)
+                    f"SELECT provider,model FROM turns WHERE {target}", identity
                 ).fetchone()
                 self._event(
                     db,

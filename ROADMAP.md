@@ -43,7 +43,8 @@ The roadmap describes intended milestones. A checkbox should only be marked comp
 - [x] Add a Linux diagnostic for official Sign in with ChatGPT, private credential storage, refresh, and logout.
 - [x] Implement authenticated model discovery, a CLI picker, and completion-checked Responses streaming.
 - [x] Confirm live login, consent, catalog, credential reuse, and completed responses (GPT-6 Luna and GPT-6.2 Sol, December 5, 2026).
-- [ ] Verify effective renewal and revocation against the live service.
+- [x] Observe automatic token renewal against the live service without signing out (Remembrance recipe).
+- [ ] Verify revocation against the live service.
 
 **Exit criteria:** Genesis streams and completes a real response using the signed-in user's ChatGPT plan, without any paid API-key fallback.
 
@@ -80,7 +81,10 @@ The roadmap describes intended milestones. A checkbox should only be marked comp
 - [x] Store explicit, editable local-only user memories and dated Chronicle events with provenance.
 - [x] Bound model context separately from stored history and confirm unshared history before sending.
 - [x] Add storage foundations for system inventory, projects, decisions, tasks, and environment changes.
-- [ ] Verify resume after reboot using the real TUI.
+- [x] Verify real OpenAI TUI context recovery after full process exit and restart.
+- [x] Reject stale and duplicate finalizations and enforce one TUI per data directory.
+- [x] Migrate and verify a populated database from `759ae74`; test consistent backups under concurrent writes.
+- [ ] Verify resume after a physical reboot.
 - [ ] Store project records and decisions.
 - [ ] Store system inventory snapshots.
 - [ ] Add searchable memory and session summaries.

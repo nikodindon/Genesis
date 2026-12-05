@@ -6,19 +6,23 @@ All notable changes to Genesis will be documented here.
 
 - Added private local SQLite sessions, automatic resume, complete turn metadata and status, Markdown/JSON exports, and consistent SQLite backups.
 - Added explicit local user memories, dated Chronicle entries with provenance, rudimentary storage for future project/system records, and bounded context with permission before sharing saved turns.
+- Hardened generation finalization: SQLite schema v3 adds a stable identity to every turn, and finalization atomically requires the original row, session, generation and unfinished state. Late or duplicate results are rejected, even when SQLite reuses a numeric ID.
+- Limited the TUI to one process per local data directory. An OS-held lock prevents a second instance from treating a live draft as interrupted; it is released on process exit or crash.
+- Renamed Genesis' preview and transcript helpers to avoid shadowing Textual's internal flush and logging methods.
+- Confirmed real automatic OpenAI OAuth token renewal without signing out during the Remembrance recipe. Rechecked a real Luna conversation and session recovery in separate processes after hardening.
 
 ## Awakening
 
 - Connected the Textual console to the Genesis runtime: streaming, cancellation, in-memory history, model/provider pickers, and saved selections.
 - Reused the First Contact OAuth store and exposed separate LiteLLM and llama-server configurations, without automatic fallback.
 - Added connection status, elapsed response times, and plain-text rendering of model output. Incomplete streams are kept out of conversation history.
-- Commit `8658f36` was validated on the owner's Linux GTX 1050 laptop: startup, real ChatGPT conversation, context continuity, changing models, `/new`, and exiting to Bash. LiteLLM, llama-server, and real token rotation are still unverified.
+- Commit `8658f36` was validated on the owner's Linux GTX 1050 laptop: startup, real ChatGPT conversation, context continuity, changing models, `/new`, and exiting to Bash. LiteLLM and llama-server still need live validation.
 
 ## First Contact — 2026-12-05
 
 - Added a Textual-independent conversation runtime with in-memory history and stream cancellation.
 - Added `genesis-contact` for official ChatGPT plan OAuth on Linux, secure local credentials, account-specific model discovery, streaming, renewal, and logout.
-- On December 5, 2026, Genesis first communicated with GPT-6 Luna (`Hello, Genesis!`) and GPT-6.2 Sol. Longer responses completed on both models and saved OAuth credentials were reused across CLI calls on a Linux laptop. Real token rotation and the two LAN providers were not validated.
+- On December 5, 2026, Genesis first communicated with GPT-6 Luna (`Hello, Genesis!`) and GPT-6.2 Sol. Longer responses completed on both models and saved OAuth credentials were reused across CLI calls on a Linux laptop. Token renewal was verified later, during the Remembrance recipe.
 - Added a shared Python Chat Completions adapter for LiteLLM and llama-server.
 
 ## [0.1.0] - Initial scaffold

@@ -138,12 +138,12 @@ class GenesisApp(App[None]):
         yield Footer()
 
     def on_mount(self) -> None:
-        self.set_interval(1 / 24, self._flush)
+        self.set_interval(1 / 24, self._flush_stream_preview)
         self._display_status()
         self.query_one(Input).focus()
-        self._log("Welcome to Genesis. /help lists commands; F2 switches models.")
+        self._append_transcript("Welcome to Genesis. /help lists commands; F2 switches models.")
         if self.warning:
-            self._log(self.warning, "yellow")
+            self._append_transcript(self.warning, "yellow")
         self._start("Opening memory" if self.store else "Checking provider", self._initialize)
 
     async def _initialize(self) -> None:
@@ -153,7 +153,7 @@ class GenesisApp(App[None]):
                 await self._resume()
             except StorageError as error:
                 self.memory_status = "Unavailable"
-                self._log(str(error), "bold #ff9a99")
+                self._append_transcript(str(error), "bold #ff9a99")
         if not self._leaving_genesis:
             await self._probe()
 
@@ -180,12 +180,12 @@ class GenesisApp(App[None]):
         self.query_one("#activity", Static).update(Text(self.operation or self.metrics))
         self.query_one("#spinner").display = bool(self.operation)
 
-    def _log(self, message: str, style: str = "") -> None:
+    def _append_transcript(self, message: str, style: str = "") -> None:
         messages = self.query_one("#messages", VerticalScroll)
         messages.mount(Static(Text(terminal_text(message), style=style), classes="entry"))
         messages.scroll_end(animate=False)
 
-    def _flush(self) -> None:
+    def _flush_stream_preview(self) -> None:
         if self._active is not None and self._dirty:
             self._active.update(
                 Text("Genesis\n", style="bold #60ded3").append("".join(self._parts))
@@ -195,7 +195,9 @@ class GenesisApp(App[None]):
 
     def _start(self, label: str, operation: Callable[[], Awaitable[None]]) -> None:
         if self.operation:
-            self._log("Finish or cancel the current operation first (Ctrl+C).", "yellow")
+            self._append_transcript(
+                "Finish or cancel the current operation first (Ctrl+C).", "yellow"
+            )
             return
         self.operation = label
         self._display_status()
@@ -206,21 +208,23 @@ class GenesisApp(App[None]):
             await operation()
         except asyncio.CancelledError:
             if not self._leaving_genesis:
-                self._log(
+                self._append_transcript(
                     "Cancelled. Any partial response was not added to the conversation.", "yellow"
                 )
         except StorageError as error:
             self.memory_status = "Storage error"
-            self._log(str(error), "bold #ff9a99")
+            self._append_transcript(str(error), "bold #ff9a99")
         except ProviderError as error:
             self.connection = error.kind.value.capitalize()
-            self._log(f"{error.kind}: {error}", "bold #ff9a99")
+            self._append_transcript(f"{error.kind}: {error}", "bold #ff9a99")
         except (OSError, ValueError, ImportError):
             self.connection = "Local setup error"
-            self._log("Could not use the local browser, settings, or credentials.", "bold #ff9a99")
+            self._append_transcript(
+                "Could not use the local browser, settings, or credentials.", "bold #ff9a99"
+            )
         except Exception:
             self.connection = "Unexpected error"
-            self._log(
+            self._append_transcript(
                 "The operation failed unexpectedly. Use /status or genesis-contact to diagnose it.",
                 "bold #ff9a99",
             )
@@ -261,7 +265,7 @@ class GenesisApp(App[None]):
             preferred = "gpt-6-luna" if self.selected == DEFAULT_PROVIDER else None
             self.model = next((model for model in models if model.id == preferred), models[0])
         if self.model is None and not picker:
-            self._log(
+            self._append_transcript(
                 "The requested model is not in this catalog. Choose another with /models.", "yellow"
             )
         if picker:
@@ -280,7 +284,7 @@ class GenesisApp(App[None]):
         try:
             self.preferences.save()
         except OSError:
-            self._log("Selection is active but could not be saved locally.", "yellow")
+            self._append_transcript("Selection is active but could not be saved locally.", "yellow")
 
     def _choose_model(self, model: ModelInfo) -> None:
         previous = self.model.id if self.model else None
@@ -303,7 +307,9 @@ class GenesisApp(App[None]):
 
     def action_providers(self) -> None:
         if self.operation:
-            self._log("Finish or cancel the current operation first (Ctrl+C).", "yellow")
+            self._append_transcript(
+                "Finish or cancel the current operation first (Ctrl+C).", "yellow"
+            )
             return
         choices = [
             (key, entry.label + ("" if entry.adapter else f" · {entry.problem}"))
@@ -344,7 +350,7 @@ class GenesisApp(App[None]):
                 await self._write_configuration_event(f"Selected provider: {self.selected}.")
             except StorageError as error:
                 self.memory_status = "Storage error"
-                self._log(str(error), "yellow")
+                self._append_transcript(str(error), "yellow")
         await self._probe()
 
     async def _login(self) -> None:
@@ -363,18 +369,24 @@ class GenesisApp(App[None]):
                 if not webbrowser.open(url):
                     loop.call_soon_threadsafe(self._show_browser_link, url)
 
-            self._log("Continue with ChatGPT in the browser on this machine. Ctrl+C cancels.")
+            self._append_transcript(
+                "Continue with ChatGPT in the browser on this machine. Ctrl+C cancels."
+            )
             if not await auth.login(open_browser, consent=state["signed_in"]):
                 raise ProviderError(
                     ErrorKind.CONSENT, "Plan usage not granted. Use /login to try again."
                 )
-        self._log("ChatGPT plan authorized. Use /providers if ChatGPT is not selected.")
+        self._append_transcript(
+            "ChatGPT plan authorized. Use /providers if ChatGPT is not selected."
+        )
         if self.selected == DEFAULT_PROVIDER:
             await self._probe()
 
     def _show_browser_link(self, url: str) -> None:
         if not self._leaving_genesis and self.operation == "Signing in":
-            self._log(f"Open on this machine before the login attempt expires:\n{url}")
+            self._append_transcript(
+                f"Open on this machine before the login attempt expires:\n{url}"
+            )
 
     async def _logout(self) -> None:
         auth = self.providers.oauth
@@ -385,7 +397,7 @@ class GenesisApp(App[None]):
         if self.selected == DEFAULT_PROVIDER:
             self.model = None
             self.connection = "Signed out"
-        self._log(
+        self._append_transcript(
             {
                 True: "ChatGPT session revoked. Local tokens cleared.",
                 False: "Local tokens cleared; revocation not confirmed. Check ChatGPT settings.",
@@ -406,7 +418,7 @@ class GenesisApp(App[None]):
             turn = await asyncio.to_thread(
                 self.store.begin, self.session["id"], prompt, self.selected, self.model.id
             )
-        self._log(f"You\n{prompt}", "bold")
+        self._append_transcript(f"You\n{prompt}", "bold")
         self._active = Static(
             Text("Genesis · streaming\nWaiting for the first text…"), classes="entry"
         )
@@ -466,7 +478,7 @@ class GenesisApp(App[None]):
                 self.memory_status = "SQLite · saved"
             self._parts = [reply]
             self._dirty = True
-            self._flush()
+            self._flush_stream_preview()
             duration = perf_counter() - start
             self.metrics = f"Total {duration:.2f} s"
             if first is not None:
@@ -480,20 +492,20 @@ class GenesisApp(App[None]):
     def _send(self, raw: str) -> None:
         prompt = clean(raw) if self.store else raw
         if raw != prompt:
-            self._log(
+            self._append_transcript(
                 "Recognizable credential patterns were redacted before sending or saving.", "yellow"
             )
         try:
             count = len(self.runtime.context(prompt)) // 2
         except ProviderError as error:
-            self._log(str(error), "yellow")
+            self._append_transcript(str(error), "yellow")
             return
 
         def send(answer: str | None = "yes") -> None:
             if answer == "yes":
                 kept = len(self.runtime.history) // 2
                 if count < kept:
-                    self._log(
+                    self._append_transcript(
                         f"Sending {count} of {kept} completed prior turns; history is unchanged."
                     )
                 self._cancel_generation = False
@@ -538,15 +550,15 @@ class GenesisApp(App[None]):
         )
         self.memory_status = "SQLite · saved"
         await self.query_one("#messages", VerticalScroll).remove_children()
-        self._log(f"Session: {session['title']}\nID: {session['id']}")
+        self._append_transcript(f"Session: {session['title']}\nID: {session['id']}")
         if len(turns) > 40:
-            self._log(
+            self._append_transcript(
                 "Showing the latest 40 turns. Use /export for the complete transcript.", "yellow"
             )
         for turn in turns[-40:]:
-            self._log(f"You\n{turn['prompt']}", "bold")
+            self._append_transcript(f"You\n{turn['prompt']}", "bold")
             label = "" if turn["status"] == "completed" else f" · {turn['status'].upper()}"
-            self._log(
+            self._append_transcript(
                 f"Genesis · {turn['provider']} / {turn['model']}{label}\n{turn['reply']}", "#60ded3"
             )
 
@@ -554,7 +566,7 @@ class GenesisApp(App[None]):
         sessions = await asyncio.to_thread(self.store.sessions)
         self.session_count = len(sessions)
         if not sessions:
-            self._log("No saved sessions. Use /new.")
+            self._append_transcript("No saved sessions. Use /new.")
             return
         self.push_screen(
             Picker(
@@ -570,11 +582,11 @@ class GenesisApp(App[None]):
 
     def _storage_command(self, command: str, argument: str = "") -> None:
         if not self.store:
-            self._log("Persistent memory is disabled.", "yellow")
+            self._append_transcript("Persistent memory is disabled.", "yellow")
             return
         if command == "/delete":
             if not self.session:
-                self._log("No active session to delete.", "yellow")
+                self._append_transcript("No active session to delete.", "yellow")
                 return
             session_id = self.session["id"]
             self.push_screen(
@@ -594,7 +606,7 @@ class GenesisApp(App[None]):
     async def _delete(self, session_id: str) -> None:
         await asyncio.to_thread(self.store.delete, session_id)
         await self._resume()
-        self._log(
+        self._append_transcript(
             "Session deleted from the live database. Existing exports or backups are unchanged."
         )
 
@@ -621,17 +633,17 @@ class GenesisApp(App[None]):
                 raise StorageError("No active session. Use /resume.")
             if command == "/rename":
                 if not argument:
-                    self._log("Usage: /rename NEW TITLE", "yellow")
+                    self._append_transcript("Usage: /rename NEW TITLE", "yellow")
                     return
                 await asyncio.to_thread(store.rename, self.session["id"], argument)
                 self.session["title"] = clean(argument)
-                self._log(f"Renamed: {self.session['title']}")
+                self._append_transcript(f"Renamed: {self.session['title']}")
             else:
                 path = await asyncio.to_thread(store.export, self.session["id"], argument or "md")
-                self._log(f"Exported: {path}")
+                self._append_transcript(f"Exported: {path}")
         elif command == "/memory":
             records = await asyncio.to_thread(store.memories)
-            self._log(
+            self._append_transcript(
                 "User memories · local only\n"
                 + (
                     "\n".join(f"#{item['id']}  {item['text']}" for item in records)
@@ -646,27 +658,27 @@ class GenesisApp(App[None]):
                     raise StorageError("Use /remember #ID NEW TEXT to edit a memory.")
                 memory_id = int(key[1:])
             if not argument.strip():
-                self._log("Usage: /remember TEXT or /remember #ID NEW TEXT", "yellow")
+                self._append_transcript("Usage: /remember TEXT or /remember #ID NEW TEXT", "yellow")
                 return
             memory_id = await asyncio.to_thread(store.remember, argument, memory_id)
-            self._log(f"Saved local memory #{memory_id}.")
+            self._append_transcript(f"Saved local memory #{memory_id}.")
         elif command == "/forget":
             key = argument.removeprefix("#")
             if not key.isascii() or not key.isdigit() or len(key) > 18:
-                self._log("Usage: /forget ID", "yellow")
+                self._append_transcript("Usage: /forget ID", "yellow")
                 return
             await asyncio.to_thread(store.forget, int(key))
-            self._log(f"Forgot memory #{key}.")
+            self._append_transcript(f"Forgot memory #{key}.")
         elif command == "/chronicle":
             if argument == "export":
                 path = await asyncio.to_thread(store.export_chronicle)
-                self._log(f"Chronicle exported: {path}")
+                self._append_transcript(f"Chronicle exported: {path}")
             elif argument.startswith("add ") and argument[4:].strip():
                 await asyncio.to_thread(store.event, argument[4:])
-                self._log("Manual event added.")
+                self._append_transcript("Manual event added.")
             elif not argument:
                 events = await asyncio.to_thread(store.chronicle)
-                self._log(
+                self._append_transcript(
                     "GENESIS CHRONICLE\n"
                     + "\n\n".join(
                         f"{item['at']} · {item['kind']}\n{item['detail']}\nSource: {item['source']}"
@@ -674,10 +686,10 @@ class GenesisApp(App[None]):
                     )
                 )
             else:
-                self._log("Usage: /chronicle [add TEXT | export]", "yellow")
+                self._append_transcript("Usage: /chronicle [add TEXT | export]", "yellow")
         elif command == "/backup":
             path = await asyncio.to_thread(store.backup)
-            self._log(f"SQLite snapshot: {path}")
+            self._append_transcript(f"SQLite snapshot: {path}")
 
     def _new(self, answer: str | None = "yes") -> None:
         if answer == "yes":
@@ -685,7 +697,7 @@ class GenesisApp(App[None]):
             self.query_one("#messages", VerticalScroll).remove_children()
             self.metrics = ""
             self._display_status()
-            self._log("New conversation. Provider and model unchanged.")
+            self._append_transcript("New conversation. Provider and model unchanged.")
 
     def _leave(self) -> None:
         self._leaving_genesis = True
@@ -704,7 +716,7 @@ class GenesisApp(App[None]):
             self._cancel_generation = True
             self.runtime.cancel()
         elif self.store and self.operation in {"Opening memory", "Updating memory"}:
-            self._log("Waiting for SQLite to finish the current operation.", "yellow")
+            self._append_transcript("Waiting for SQLite to finish the current operation.", "yellow")
         elif self.operation and self._job:
             self._job.cancel()
         else:
@@ -719,7 +731,7 @@ class GenesisApp(App[None]):
         if message == "/exit":
             self._leave()
         elif message == "/help":
-            self._log(
+            self._append_transcript(
                 "/help  /login  /logout  /models (F2)  /providers (F3)  /status  /new  /exit\n"
                 "/sessions  /resume [ID]  /rename TITLE  /new [TITLE]  /delete  /export [md|json]\n"
                 "/memory  /remember TEXT  /remember #ID TEXT  /forget ID\n"
@@ -727,9 +739,9 @@ class GenesisApp(App[None]):
                 "Ctrl+C cancels the active operation or exits when idle."
             )
         elif message == "/status":
-            self._log(self._status().strip())
+            self._append_transcript(self._status().strip())
         elif self.operation:
-            self._log("An operation is running. Use Ctrl+C to cancel it.", "yellow")
+            self._append_transcript("An operation is running. Use Ctrl+C to cancel it.", "yellow")
         elif message == "/models":
             self.action_models()
         elif message == "/providers":
@@ -764,14 +776,14 @@ class GenesisApp(App[None]):
             else:
                 self._new()
         elif message.startswith("/"):
-            self._log("Unknown command. See /help.", "yellow")
+            self._append_transcript("Unknown command. See /help.", "yellow")
         elif self.model is None:
-            self._log("No active model. Try /login, /models or /providers.", "yellow")
+            self._append_transcript("No active model. Try /login, /models or /providers.", "yellow")
         else:
             self._send(message)
 
 
-async def _main() -> None:
+async def _main(store: Store) -> None:
     path = preferences_path()
     warning = ""
     try:
@@ -785,9 +797,14 @@ async def _main() -> None:
             preferences,
             initial=os.environ.get("GENESIS_PROVIDER"),
             warning=warning,
-            store=Store(data_path()),
+            store=store,
         ).run_async()
 
 
 def main() -> None:
-    asyncio.run(_main())
+    store = Store(data_path())
+    try:
+        with store.exclusive_instance():
+            asyncio.run(_main(store))
+    except StorageError as error:
+        raise SystemExit(f"Genesis: {error}") from None
