@@ -2,11 +2,18 @@
 
 All notable changes to Genesis will be documented here.
 
+## First Boot — Windows QEMU trial (2026-12-05)
+
+- Owner confirmed Debian 13.8 boot from QCOW2 on Windows 11 with QEMU 11.1.0, SSH access and the Genesis TUI at `1267e44`.
+- Confirmed headless ChatGPT OAuth end to end using `genesis-contact login` in SSH Bash, a second Windows SSH tunnel on the dynamic callback port, and a Windows browser. No token transfer was required. The TUI reused the resulting credentials.
+- Confirmed a completed GPT-6 Luna response with sequential native `system_info` and `disk_info` calls inside the VM; SQLite status was saved. See the [tested OAuth walkthrough](docs/development/OAUTH_QEMU.md).
+- Documented copy/paste limitations, callback port mismatch and connection refusal; proposed a Windows OAuth helper as future work. Autostart, other TTYs, VM-specific renewal, reboot recovery and live LAN providers remain unverified.
+
 ## First Boot preparation
 
 - Added an offline-safe first-run provider chooser and `/setup`.
 - Added ephemeral headless OAuth instructions for the Windows browser and a loopback-only SSH tunnel, without changing code exchange or token validation.
-- Added a Debian guest venv installer and optional authenticated TTY1 launch; revised QEMU helpers and documented installation and offline backups. Windows/QEMU acceptance remains pending.
+- Added a Debian guest venv installer and optional authenticated TTY1 launch; revised QEMU helpers and documented installation and offline backups. Full Windows/QEMU acceptance remains pending; see the subsequent trial above.
 
 ## First Tools Hardening
 
