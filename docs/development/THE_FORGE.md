@@ -273,7 +273,9 @@ and observe exits of the original members. The drop-in configures
 the old leaf and staging path are gone. The new invocation checks an
 interrupted marker and uses a different fixture rather than replaying the old
 one. This is not a test of systemd itself failing, machine power loss, or a
-production run journal.
+production run journal. It does not cover loss before the readiness marker or
+cleanup after a durable-record write failure. The witness is a trusted lab
+fixture; its same-UID signal permission is not exposed to the payload.
 
 The restarted lab can prepare a preview over explicit workspace bytes, approve
 its fingerprint locally as a fixed fixture, change a dependency on disk, and
