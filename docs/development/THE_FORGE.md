@@ -280,9 +280,10 @@ staging directory. This is not a proof of recovery after the guardian or systemd
 dies. Treat output as untrusted; this lab has no provider disclosure path.
 
 The source manifest binds explicit Python dependencies, not the interpreter or
-shared library contents. Production still needs dependency/runtime binding,
-workspace intake with race-safe path handling, stronger recovery qualification,
-and an approval/disclosure journal and mocked provider integration. The lab mount
+shared library contents. Production still needs binding to an enforced runtime
+profile, integration of the snapshot helper with workspace approval, stronger
+recovery qualification, an approval/disclosure journal and mocked provider
+integration. The lab mount
 does not protect a staged path from a concurrent trusted process of the same UID
 outside Bubblewrap. No qualification is portable by assertion to another guest.
 Hello Forge and The First Correction remain future recipes, not live trials.
@@ -333,6 +334,20 @@ passed the original campaign, including worker-crash cleanup. The normal case
 used 100,553 µs of CPU; the CPU fixture stopped at 361,437 µs. This is a repeat
 on one installation, not a second fresh-disk pass and not a resolution of the
 first-boot CPU anomaly.
+
+### Passing commit-pinned fresh install: `f51eb28`
+
+The [first boot of a new disk](evidence/forge-sandbox-f51eb28-fresh-kvm.json)
+passed `measure --sandbox --expect-revision` at
+`f51eb2823bd0c99a9b4d2e9975bdafe351c7de80`. The guest's installed file hashes
+matched the host's transfer record. The runtime fingerprint was unchanged
+throughout the campaign. The normal case used 81,354 µs of CPU; the CPU fixture
+was stopped at 355,082 µs (5,082 µs over its sampled threshold). The memory
+fixture hit 64 MiB with one OOM kill; cancellation and timeout cleaned their
+leaves in 321 ms and 3,015 ms respectively. The one-task startup probe recorded
+one kernel denial in the actual sandbox leaf, no payload output and successful
+cleanup. The worker-crash fixture passed again. This is a passing reproduction
+of the lab campaign, not a whole-service crash or production integration pass.
 
 ## What ships
 
