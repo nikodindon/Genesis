@@ -4,6 +4,7 @@ import asyncio
 import json
 import os
 import re
+import sys
 import webbrowser
 from collections.abc import Awaitable, Callable
 from pathlib import Path
@@ -1196,7 +1197,7 @@ async def _main(store: Store) -> None:
             or not 1 <= int(ssh_port) <= 65535
         ):
             raise SystemExit("Genesis: invalid headless SSH username or port.")
-        await GenesisApp(
+        app = GenesisApp(
             build_providers(client),
             preferences,
             initial=initial,
@@ -1210,7 +1211,18 @@ async def _main(store: Store) -> None:
             executor=Executor(workspace),
             limits=limits,
             coarse_only=os.getenv("GENESIS_TOOL_COARSE_ONLY") == "1",
-        ).run_async()
+        )
+        # Match Textual App.run(): keep its logging context active through run_async's
+        # shutdown, not just the message loop. Without it, Textual prints teardown logs.
+        with app._context():
+            await app.run_async()
+
+        # The Linux virtual console ignores alternate-screen switching. Once Textual
+        # has restored terminal modes and drained its writer, erase the remaining UI.
+        # Preserve scrollback, SSH's restored primary screen, and startup error output.
+        if app.return_code == 0 and os.environ.get("TERM") == "linux" and sys.stderr.isatty():
+            sys.stderr.write("\x1b[0m\x1b[H\x1b[2J")
+            sys.stderr.flush()
 
 
 def main() -> None:
