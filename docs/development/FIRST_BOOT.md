@@ -1,6 +1,6 @@
 # Genesis First Boot — Windows 11 → Debian 13 dans QEMU
 
-**Préparation, pas validation Windows.** Configuration cible : Ryzen 5 5500U, WHPX,
+**Validation Windows partielle :** le démarrage Debian, SSH, l'installation Genesis, OAuth via CLI et tunnel SSH, puis une inférence avec deux outils ont réussi le 5 décembre 2026. L'autostart et la recette complète restent à valider. Configuration cible : Ryzen 5 5500U, WHPX,
 4 vCPU, 4 Gio, disque QCOW2 de 30 Gio, NAT, SSH sur `127.0.0.1:2222`.
 Toutes les commandes `apt` ci-dessous sont **pour l’invité Debian uniquement**.
 
@@ -55,7 +55,7 @@ Dans PowerShell, depuis le dépôt Genesis sur Windows (Git ou archive officiell
 remplacer le chemin ISO ci-dessous par celui réellement vérifié :
 
 ```powershell
-cd "$HOME\Genesis\repo"
+cd "$HOME\Genesis"
 $disk = Join-Path $HOME 'Genesis\vm\genesis-dev.qcow2'
 $iso = 'C:\Users\VOTRE_NOM\Downloads\debian-13.X.Y-amd64-netinst.iso'
 .\scripts\qemu\windows\create-disk.ps1 -DiskPath $disk -Size 30G
@@ -127,6 +127,8 @@ Sur la **console QEMU** après connexion comme `genesis` :
 ```bash
 GENESIS_OAUTH_HEADLESS=1 "$HOME/.local/bin/genesis"
 ```
+
+**Méthode recommandée et validée :** suivre le [guide OAuth QEMU pas à pas](OAUTH_QEMU.md), en utilisant `genesis-contact login` depuis Bash via SSH. La console QEMU et la TUI Textual via SSH ont posé des difficultés de copier-coller lors de la recette réelle. Le parcours TUI ci-dessous reste une alternative à valider de bout en bout.
 
 Choisir OpenAI OAuth à l’écran initial ou revenir à `/setup`. `/login` affiche le port,
 une commande SSH et l’URL complète dans un écran temporaire. Par défaut, la commande
