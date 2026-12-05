@@ -1,6 +1,7 @@
 import asyncio
 import json
 import os
+import sys
 
 import pytest
 
@@ -136,7 +137,7 @@ def test_cancel_before_approval_and_fail_closed(tmp_path, monkeypatch):
             raise OSError("simulated missing sandbox")
 
         monkeypatch.setattr(workshop.workspace, "_sandbox", broken)
-        with pytest.raises(OSError):
+        with pytest.raises(ValueError, match="confinement"):
             await workshop.prepare("write_file", "safe.txt", "content")
         assert not (root / "safe.txt").exists()
 
@@ -175,6 +176,44 @@ def test_repeated_cancellation_waits_for_commit_receipt(tmp_path, monkeypatch):
     asyncio.run(run())
 
 
+def test_cancel_preview_and_recover_missing_receipt(tmp_path, monkeypatch):
+    async def run():
+        root, workshop, store = await setup(tmp_path)
+        entered = asyncio.Event()
+        invoke = workshop._invoke
+
+        async def hold(*_):
+            entered.set()
+            await asyncio.Future()
+
+        monkeypatch.setattr(workshop, "_invoke", hold)
+        task = asyncio.create_task(workshop.prepare("write_file", "demo.txt", "fixture"))
+        await entered.wait()
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        assert not list(root.iterdir()) and not store.workshop_changes(workshop.key)
+
+        async def lose_receipt(mode, values):
+            result = await invoke(mode, values)
+            if mode == "commit":
+                assert result["committed"]
+                raise TimeoutError
+            return result
+
+        async def yes(*_):
+            return True
+
+        monkeypatch.setattr(workshop, "_invoke", lose_receipt)
+        plan = await workshop.prepare("write_file", "demo.txt", "fixture")
+        assert await apply_change(workshop, store, plan, yes) == "uncertain"
+        assert (root / "demo.txt").read_text() == "fixture"
+        row = store.workshop_changes(workshop.key)[0]
+        assert row["status"] == "uncertain" and not row["recoverable"]
+
+    asyncio.run(run())
+
+
 def test_workspace_entry_limit_is_rechecked_after_preview(tmp_path):
     async def run():
         root, workshop, _ = await setup(tmp_path)
@@ -202,14 +241,90 @@ def test_builder_is_an_explicit_policy_and_bounded():
         }
         assert (await observer.handle(call, {"write_file"}, 1024)).status == "denied"
         assert builder.policy.availability("run_command") == "disabled"
-        for _ in range(3):
-            item = await builder.handle(call, {"write_file"}, 1024)
+        for i in range(3):
+            distinct = ToolCall(
+                str(i), "write_file", json.dumps({"path": f"demo-{i}.py", "text": "fixture"})
+            )
+            item = await builder.handle(distinct, {"write_file"}, 1024)
             assert item.status == "success" and item.arguments == {}
         assert (await builder.handle(call, {"write_file"}, 1024)).status == "limit"
         builder = Agent(Policy(workspace=True, builder=True), Executor(), mutation=mutate)
-        full = ToolCall("full", "write_file", json.dumps({"path": "a.py", "text": "a" * 2048}))
-        for _ in range(2):
+        for suffix in ("", "b"):
+            full = ToolCall(
+                "full", "write_file", json.dumps({"path": f"a{suffix}.py", "text": "a" * 2048})
+            )
             assert (await builder.handle(full, {"write_file"}, 1024)).status == "success"
         assert (await builder.handle(call, {"write_file"}, 1024)).status == "limit"
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize("scenario", ["edit", "restore-before", "restore-during", "create"])
+def test_external_change_at_approval_boundary(tmp_path, scenario):
+    async def run():
+        root, workshop, store = await setup(tmp_path)
+        target = root / "demo.txt"
+
+        async def external():
+            proc = await asyncio.create_subprocess_exec(
+                sys.executable,
+                "-I",
+                "-c",
+                "from pathlib import Path; import sys; Path(sys.argv[1]).write_bytes(b'C\\n')",
+                str(target),
+            )
+            assert await proc.wait() == 0
+
+        async def yes(*_):
+            return True
+
+        restore = scenario.startswith("restore")
+        if scenario != "create":
+            target.write_bytes(b"A\n")
+            target.chmod(0o600)
+        if restore:
+            edit = await workshop.prepare("edit_file", "demo.txt", "B\n")
+            assert await apply_change(workshop, store, edit, yes) == "success"
+
+        async def prepare():
+            if restore:
+                return await workshop.prepare_restore(store, 1)
+            action = "write_file" if scenario == "create" else "edit_file"
+            return await workshop.prepare(action, "demo.txt", "B\n")
+
+        if scenario == "restore-before":
+            await external()
+            with pytest.raises(ValueError):
+                await prepare()
+            assert target.read_bytes() == b"C\n"
+            assert len(store.workshop_changes(workshop.key)) == 1
+            return
+
+        preview = asyncio.get_running_loop().create_future()
+        approved = asyncio.Event()
+
+        async def confirm(stage, name, data):
+            preview.set_result((stage, name, data["preview"]))
+            await approved.wait()
+            return True
+
+        plan = await prepare()
+        task = asyncio.create_task(apply_change(workshop, store, plan, confirm, restore=restore))
+        stage, _, diff = await asyncio.wait_for(preview, 5)
+        assert stage == "mutation"
+        if scenario == "edit":
+            assert "-A\n+B" in diff
+        if restore:
+            assert "-B\n+A" in diff
+        assert store.workshop_changes(workshop.key)[0]["status"] == "proposed"
+        await external()
+        identity = target.stat()
+        approved.set()
+        status = "exists" if scenario == "create" else "conflict"
+        assert await task == status
+        assert target.read_bytes() == b"C\n" and target.stat().st_ino == identity.st_ino
+        row = store.workshop_changes(workshop.key)[0]
+        assert row["status"] == status and row["approved_at"] and not row["recoverable"]
+        assert row["execution_ms"] is not None
 
     asyncio.run(run())

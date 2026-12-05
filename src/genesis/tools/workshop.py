@@ -8,15 +8,22 @@ import os
 import unicodedata
 from dataclasses import dataclass
 from pathlib import Path
+from time import perf_counter
 
 from genesis.memory.privacy import redact
 from genesis.presentation import terminal_text
 from genesis.tools.registry import MUTATIONS
 from genesis.tools.schema import workspace_path
-from genesis.tools.workspace import Workspace
+from genesis.tools.workspace import Workspace, WorkspaceUnavailable
 
 WORKER = Path(__file__).with_name("workshop_worker.py")
 MAX_BYTES = 2048
+
+
+class ProposalRejected(ValueError):
+    def __init__(self, status: str):
+        super().__init__(status)
+        self.status = status
 
 
 def sha(text: str) -> str:
@@ -111,9 +118,12 @@ class Workshop:
             or not safe_text(text)
         ):
             raise ValueError("Invalid or sensitive proposal")
-        observed = await self._invoke("preview", {"action": action, "path": path})
+        try:
+            observed = await self._invoke("preview", {"action": action, "path": path})
+        except (OSError, ValueError, TimeoutError) as error:
+            raise ProposalRejected("confinement") from error
         if observed.get("rejected"):
-            raise ValueError("Unsafe or unavailable target")
+            raise ProposalRejected(observed.get("reason", "conflict"))
         old, target = observed["old"], observed["target"]
         if not safe_text(old) or (
             action == "edit_file"
@@ -143,6 +153,15 @@ class Workshop:
                 "target": proposal.target,
                 "chain": proposal.chain,
             },
+        )
+
+    async def prepare_restore(self, store, change: int) -> Proposal:
+        row = await asyncio.to_thread(store.recoverable_change, self.key, change)
+        return await self.prepare(
+            "edit_file",
+            row["path"],
+            row["previous"],
+            restore_target=json.loads(row["after_fingerprint"]),
         )
 
 
@@ -198,18 +217,27 @@ async def apply_change(workshop, store, proposal, confirm, *, turn=None, restore
         await asyncio.to_thread(
             store.authorize_change, change, proposal.old if proposal.target is not None else None
         )
+        start = perf_counter()
         try:
             result = await workshop.commit(proposal)
+        except WorkspaceUnavailable:
+            result = {"rejected": True, "reason": "confinement"}
         except (OSError, ValueError, TimeoutError):
             result = {}
         status = (
             "success"
             if result.get("committed")
-            else "conflict"
+            else result.get("reason", "conflict")
             if result.get("rejected")
             else "uncertain"
         )
-        await asyncio.to_thread(store.finish_change, change, status, result.get("after"))
+        await asyncio.to_thread(
+            store.finish_change,
+            change,
+            status,
+            result.get("after"),
+            round((perf_counter() - start) * 1000),
+        )
         return status
 
     status, interrupted = await settle(asyncio.create_task(execute()))

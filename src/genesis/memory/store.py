@@ -465,14 +465,15 @@ class Store:
                 )
             )
 
-    def finish_change(self, change: int, status: str, after=None) -> None:
+    def finish_change(self, change: int, status: str, after=None, execution_ms=None) -> None:
         with self._db(write=True) as db:
             earlier = "proposed" if status in {"denied", "cancelled"} else "executing"
             self._require(
                 db.execute(
-                    "UPDATE workshop_changes SET status=?, finished_at=?, after_fingerprint=? "
+                    "UPDATE workshop_changes SET status=?, finished_at=?, after_fingerprint=?, "
+                    "execution_ms=? "
                     "WHERE id=? AND status=?",
-                    (status, now(), json.dumps(after), change, earlier),
+                    (status, now(), json.dumps(after), execution_ms, change, earlier),
                 )
             )
             if status == "success":
@@ -489,7 +490,7 @@ class Store:
                 dict(row)
                 for row in db.execute(
                     "SELECT id,path,action,status,proposed_at,approved_at,finished_at, "
-                    "(status='success' AND previous IS NOT NULL) AS recoverable "
+                    "execution_ms, (status='success' AND previous IS NOT NULL) AS recoverable "
                     "FROM workshop_changes WHERE workspace=? ORDER BY id DESC LIMIT 25",
                     (workspace,),
                 )

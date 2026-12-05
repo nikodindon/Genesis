@@ -64,7 +64,7 @@ def test_exit_restores_terminal_before_returning_to_bash(tmp_path, terminal):
                 if error.errno != errno.EIO:
                     raise
                 break
-            if not sent and b"Set GENESIS_LITELLM_BASE_URL" in output:
+            if not sent and b"Message Genesis" in output:
                 os.write(master, b"/exit\r")
                 sent = True
             if b"GENESIS-RETURNED-TO-BASH" in output:

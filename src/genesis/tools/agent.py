@@ -1,9 +1,10 @@
 """Bind deterministic tool policy to one bounded runtime turn."""
 
 import asyncio
+import hashlib
 import re
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from time import perf_counter
 
 from genesis.providers.base import ErrorKind, ProviderError, ToolCall
@@ -45,6 +46,18 @@ class ToolResult:
 
 Confirm = Callable[[str, str, dict], Awaitable[bool]]
 
+_MUTATION_MESSAGE = {
+    "success": "Mutation confirmed. Do not repeat it.",
+    "denied": "Not authorized. Do not request it again this turn.",
+    "exists": "Target already exists; nothing overwritten. Do not retry.",
+    "conflict": "Preview is stale or target is unsafe. Do not repeat this proposal.",
+    "limit": "Mutation quota reached. Summarize known outcomes.",
+    "confinement": "Workspace isolation unavailable. Nothing applied; do not retry.",
+    "uncertain": "No commit confirmation. Do not retry; user must inspect locally.",
+    "duplicate": "Repeated proposal blocked. See the prior result; summarize instead.",
+    "invalid": "Invalid mutation arguments. Nothing applied.",
+}
+
 
 @dataclass
 class Agent:
@@ -59,6 +72,13 @@ class Agent:
     mutation: Callable[[str, dict], Awaitable[str]] | None = None
     _mutations: int = 0
     _mutation_bytes: int = 0
+    _attempts: dict[bytes, str] = field(default_factory=dict, init=False)
+    _blocked: int = 0
+    mutation_limit: bool = False
+
+    @property
+    def finish_mutations(self) -> bool:
+        return self.mutation_limit or self._blocked >= 2
 
     async def propose_batch(self, calls: tuple[ToolCall, ...]) -> None:
         if self.propose:
@@ -111,13 +131,16 @@ class Agent:
                 status, result = "invalid", {"error": "Invalid tool arguments"}
             else:
                 if name in MUTATIONS:
-                    status = await self._mutate(name, raw, budget)
+                    status, prior = await self._mutate(name, raw, budget)
+                    outcome = self._mutation_result(name, status)
+                    if prior is not None:
+                        outcome["prior_status"] = prior
                     return ToolResult(
                         call.id,
                         name,
                         {},
                         status,
-                        {"status": status},
+                        outcome,
                         round((perf_counter() - start) * 1000),
                     )
                 self.event("waiting", name, args)
@@ -146,7 +169,11 @@ class Agent:
                         and not await self._approve("share", name, result, timing)
                     ):
                         status, result = "denied", {"error": "Result not approved for sharing"}
-        result = {"status": status, "untrusted_data": result}
+        result = (
+            self._mutation_result(name, status)
+            if name in MUTATIONS
+            else {"status": status, "untrusted_data": result}
+        )
         return ToolResult(
             call.id,
             name,
@@ -157,16 +184,40 @@ class Agent:
             **timing,
         )
 
-    async def _mutate(self, name: str, args: dict, budget: int) -> str:
-        if not self.policy.builder or not self.mutation or budget < 96:
-            return "denied"
+    @staticmethod
+    def _mutation_result(name: str, status: str) -> dict:
+        return {
+            "status": status,
+            "operation": name,
+            "applied": None if status == "uncertain" else status == "success",
+            "retryable": False,
+            "message": _MUTATION_MESSAGE[status],
+        }
+
+    async def _mutate(self, name: str, args: dict, budget: int) -> tuple[str, str | None]:
+        if not self.policy.builder or not self.policy.workspace or not self.mutation:
+            return "denied", None
+        key = hashlib.sha256(encoded([name, args.get("path"), args.get("text")]).encode()).digest()
+        if key in self._attempts:
+            self._blocked += 1
+            return "duplicate", self._attempts[key]
         size = len(args.get("text", "").encode())
-        if self._mutations >= 3 or self._mutation_bytes + size > 4096:
-            return "limit"
+        if (
+            self.finish_mutations
+            or budget < 256
+            or self._mutations >= 3
+            or self._mutation_bytes + size > 4096
+        ):
+            self.mutation_limit = True
+            return "limit", None
         self._mutations += 1
         self._mutation_bytes += size
         self.event("awaiting local approval", name, {})
-        return await self.mutation(name, args)
+        status = await self.mutation(name, args)
+        self._attempts[key] = status
+        if status == "uncertain":
+            self.mutation_limit = True
+        return status, None
 
     async def _approve(self, stage: str, name: str, data: dict, timing: dict) -> bool:
         self.event(f"confirm {stage}", name, {})

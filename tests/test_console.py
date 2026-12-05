@@ -2,7 +2,7 @@ import asyncio
 
 from textual.widgets import Input, Static
 
-from genesis.app import DetailView, GenesisApp
+from genesis.app import DetailView, GenesisApp, Transcript
 from genesis.console import local_stats, reply_text, tool_summary
 from genesis.preferences import Preferences
 from genesis.providers.base import Completed, ModelInfo, TextDelta, ToolCall
@@ -66,5 +66,51 @@ def test_compact_tool_and_dashboard_at_80_columns(tmp_path):
             assert isinstance(app.screen, DetailView) and "details only" in app.screen.details
             await pilot.press("escape", "f4")
             assert isinstance(app.screen, DetailView) and "Uptime:" in app.screen.details
+
+    asyncio.run(run())
+
+
+def test_transcript_follows_unless_browsing_and_recovers_after_modal(tmp_path):
+    async def run():
+        app = GenesisApp(Providers({}), Preferences(tmp_path / "prefs"), ascii_console=True)
+        async with app.run_test(size=(80, 25)) as pilot:
+            await pilot.pause()
+            transcript = app.query_one(Transcript)
+            for i in range(25):
+                app._append_transcript(f"synthetic line {i}")
+            await pilot.pause()
+            assert transcript.is_vertical_scroll_end and transcript.following
+            await pilot.press("pageup")
+            await pilot.pause()
+            assert not transcript.following
+            old_y = transcript.scroll_y
+            app._append_transcript("new tool result")
+            await pilot.pause()
+            assert transcript.scroll_y == old_y
+            assert "Ctrl+End" in str(app.query_one("#new-entries", Static).renderable)
+            await pilot.press("ctrl+end")
+            await pilot.pause()
+            assert transcript.is_vertical_scroll_end
+            decision = asyncio.create_task(
+                app._confirm_tool(
+                    "mutation",
+                    "edit_file",
+                    {
+                        "workspace": "/synthetic",
+                        "path": "demo.txt",
+                        "preview": "-old\n+[bold]new",
+                    },
+                )
+            )
+            await pilot.pause()
+            review = app.screen.query_one("#observation Static", Static).renderable
+            assert "+[bold]new" in review.plain and {"red", "green"} <= {
+                s.style for s in review.spans
+            }
+            await pilot.press("escape")
+            assert await decision is False
+            app._append_transcript("after confirmation")
+            await pilot.pause()
+            assert transcript.is_vertical_scroll_end and transcript.following
 
     asyncio.run(run())

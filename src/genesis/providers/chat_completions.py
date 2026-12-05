@@ -6,6 +6,7 @@ from collections.abc import AsyncGenerator
 import httpx
 
 from genesis.providers.base import (
+    FINAL_TOOL_INSTRUCTIONS,
     TOOL_INSTRUCTIONS,
     Completed,
     ErrorKind,
@@ -87,7 +88,11 @@ class ChatCompletions:
         }
         if request.tools:
             body["tools"] = [{"type": "function", "function": tool} for tool in request.tools]
-            body["messages"].insert(0, {"role": "system", "content": TOOL_INSTRUCTIONS})
+        if request.tools or request.finalizing:
+            instructions = TOOL_INSTRUCTIONS
+            if request.finalizing:
+                instructions += " " + FINAL_TOOL_INSTRUCTIONS
+            body["messages"].insert(0, {"role": "system", "content": instructions})
             for exchange in request.exchanges:
                 body["messages"].append(
                     {

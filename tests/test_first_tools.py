@@ -19,7 +19,7 @@ from genesis.runtime import Runtime
 from genesis.tools.agent import Agent, Limits, ToolResult
 from genesis.tools.executor import Executor
 from genesis.tools.policy import Policy
-from genesis.tools.workshop import Workshop
+from genesis.tools.workshop import Workshop, apply_change
 from genesis.tools.workspace import Workspace
 
 
@@ -205,23 +205,26 @@ def sse(*items):
 
 @pytest.mark.parametrize("oauth", [False, True])
 @pytest.mark.parametrize("complete", [False, True])
-def test_native_fragmented_stream_and_continuation(oauth, complete):
+@pytest.mark.parametrize("builder", [False, True])
+def test_native_fragmented_stream_and_continuation(oauth, complete, builder):
     async def run():
         posts = []
+        name = "write_file" if builder else "system_info"
+        arguments = '{"path":"synthetic.py","text":"synthetic body"}' if builder else "{}"
         if oauth:
             item = {
                 "type": "function_call",
                 "id": "fc_1",
                 "call_id": "call_a",
                 "namespace": "genesis",
-                "name": "system_info",
+                "name": name,
                 "status": "completed",
-                "arguments": "{}",
+                "arguments": arguments,
             }
             part = {"type": "response.function_call_arguments.delta", "item_id": "fc_1"}
             first = sse(
                 dict(part, delta="{"),
-                dict(part, delta="}"),
+                dict(part, delta=arguments[1:]),
                 {"type": "response.completed", "response": {"output": [item] if complete else []}},
             )
             final = sse(
@@ -242,10 +245,10 @@ def test_native_fragmented_stream_and_continuation(oauth, complete):
                     {
                         "id": "call_a",
                         "type": "function",
-                        "function": {"name": "system_info", "arguments": "{"},
+                        "function": {"name": name, "arguments": "{"},
                     }
                 ),
-                chunk({"function": {"arguments": "}"}}, "tool_calls"),
+                chunk({"function": {"arguments": arguments[1:]}}, "tool_calls"),
                 *(["[DONE]"] if complete else []),
             )
             final = sse(
@@ -264,13 +267,27 @@ def test_native_fragmented_stream_and_continuation(oauth, complete):
                 OpenAIOAuth(client, token) if oauth else ChatCompletions(client, "http://test/v1")
             )
             executor = Reader()
-            generation = Runtime(provider).generate("test", "x", agent=Agent(Policy(), executor))
+            mutations = []
+
+            async def mutate(name, args):
+                mutations.append((name, args))
+                return "success"
+
+            agent = Agent(
+                Policy(workspace=builder, builder=builder),
+                executor,
+                Limits(rounds=1),
+                mutation=mutate,
+            )
+            generation = Runtime(provider).generate("test", "x", agent=agent)
             if not complete:
                 with pytest.raises(ProviderError):
                     await generation
                 assert not executor.calls
+                assert not mutations
                 return
-            assert await generation == "Done" and len(executor.calls) == 1
+            assert await generation == "Done" and len(executor.calls) == int(not builder)
+            assert len(mutations) == int(builder)
             if oauth:
                 sent = posts[1]["input"][-1]
                 assert posts[0]["tools"][0]["type"] == "namespace" and posts[0]["store"] is False
@@ -278,6 +295,10 @@ def test_native_fragmented_stream_and_continuation(oauth, complete):
             else:
                 sent = posts[1]["messages"][-1]
                 assert sent["role"] == "tool" and sent["tool_call_id"] == "call_a"
+            if builder:
+                assert "tools" not in posts[1] and "synthetic" not in json.dumps(posts[1])
+                outcome = json.loads(sent["output" if oauth else "content"])
+                assert outcome["applied"] is True and outcome["retryable"] is False
 
     asyncio.run(run())
 
@@ -477,10 +498,87 @@ def test_tui_builder_opt_in_and_one_shot_approval(tmp_path):
             await pilot.pause(0.25)
             assert not app.operation and target.read_text() == proposed
             exchange = provider.requests[-1].exchanges[0]
-            assert json.loads(exchange.outputs[0]) == {"status": "success"}
+            assert json.loads(exchange.outputs[0])["applied"] is True
             assert json.loads(exchange.calls[0].arguments) == {}
             await submit(pilot, "/builder off")
             assert not app.policy.builder and app.executor.workspace is None
         assert store.workshop_changes(workshop.key)[0]["status"] == "success"
+        restarted = GenesisApp(
+            Providers({"openai_oauth": ProviderEntry("Mock", Scripted())}),
+            Preferences(tmp_path / "prefs"),
+            store=Store(store.directory),
+            workshop=workshop,
+        )
+        identity = target.stat()
+        async with restarted.run_test(size=(80, 25)) as pilot:
+            await pilot.pause()
+            assert not restarted.policy.builder
+            assert target.stat().st_ino == identity.st_ino
+            assert len(store.workshop_changes(workshop.key)) == 1
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize("approve", [True, False])
+def test_workshop_repeated_batch_has_one_decision_and_finalizes(tmp_path, approve):
+    async def run():
+        root = tmp_path / "workshop"
+        root.mkdir(mode=0o700)
+        try:
+            async with asyncio.timeout(5):
+                await Workspace(root, ()).execute("list_files", ".")
+        except (ValueError, OSError, TimeoutError):
+            pytest.skip("Bubblewrap unavailable")
+        store = Store(tmp_path / "data")
+        store.initialize()
+        workshop = Workshop(root, (store.directory,))
+        session, _ = store.resume()
+        turn = store.begin(session["id"], "fixture", "mock", "test")
+        seen = []
+        items = []
+        args = '{"path":"synthetic.py","text":"fixture"}'
+        provider = Scripted(
+            (call("a", "write_file", args), call("b", "write_file", args)),
+            (call("c", "write_file", args),),
+        )
+
+        async def confirm(*_):
+            seen.append(True)
+            return approve
+
+        async def mutate(name, args):
+            plan = await workshop.prepare(name, **args)
+            return await apply_change(workshop, store, plan, confirm, turn=turn)
+
+        async def record(item):
+            items.append(item)
+            store.record_tool(turn, item)
+
+        async def propose(batch):
+            store.propose_tools(turn, batch)
+
+        agent = Agent(
+            Policy(workspace=True, builder=True),
+            Executor(),
+            record=record,
+            propose=propose,
+            mutation=mutate,
+        )
+        assert await Runtime(provider).generate("test", "x", agent=agent) == "Done"
+        status = "success" if approve else "denied"
+        assert seen == [True] and [item.status for item in items] == [
+            status,
+            "duplicate",
+            "duplicate",
+        ]
+        assert len(provider.requests) == 3
+        final = provider.requests[-1]
+        assert final.finalizing and not final.tools
+        assert json.loads(final.exchanges[-1].outputs[0])["prior_status"] == status
+        assert [row["status"] for row in store.workshop_changes(workshop.key)] == [status]
+        assert (root / "synthetic.py").exists() is approve
+        store.finish(turn, "Done", "completed")
+        persisted = store.resume()[1][-1]["tool_calls"]
+        assert [item["status"] for item in persisted] == [status, "duplicate", "duplicate"]
 
     asyncio.run(run())

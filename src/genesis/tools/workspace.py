@@ -77,6 +77,10 @@ except (OSError, ValueError, UnicodeError, StopIteration):
 """
 
 
+class WorkspaceUnavailable(ValueError):
+    """The worker was not launched."""
+
+
 class Workspace:
     def __init__(self, path: Path, forbidden: tuple[Path, ...], *, python_text: bool = False):
         self.path = path.absolute()
@@ -132,10 +136,16 @@ class Workspace:
         payload: bytes | None = None,
         writable: bool = False,
     ) -> dict:
-        fd = self._open_root()
         try:
-            if self._identity(fd) != self.identity:
-                raise ValueError("Workspace identity changed")
+            fd = self._open_root()
+        except OSError as error:
+            raise WorkspaceUnavailable("Workspace root unavailable") from error
+        try:
+            try:
+                if self._identity(fd) != self.identity:
+                    raise ValueError("Workspace identity changed")
+            except (OSError, ValueError) as error:
+                raise WorkspaceUnavailable("Workspace identity check failed") from error
             args = [
                 "/usr/bin/bwrap",
                 "--unshare-all",
@@ -183,6 +193,8 @@ class Workspace:
             )
             try:
                 proc = await asyncio.shield(spawn)
+            except OSError as error:
+                raise WorkspaceUnavailable("Could not launch Bubblewrap") from error
             except asyncio.CancelledError:
                 with suppress(OSError):
                     await self._stop(await spawn)

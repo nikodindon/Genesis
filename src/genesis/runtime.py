@@ -113,6 +113,19 @@ class Runtime:
         seen: set[str] = set()
         remaining = agent.limits.output
         request = replace(request, tools=definitions)
+        mutation_seen = False
+
+        async def conclude():
+            on_round()
+            text, completion, _ = await self._collect(
+                replace(request, tools=(), finalizing=True), on_delta, remaining
+            )
+            if completion.calls or not text.strip():
+                raise ProviderError(
+                    ErrorKind.INCOMPLETE, "No final text; inspect local tool results."
+                )
+            return text
+
         try:
             async with asyncio.timeout(agent.limits.seconds):
                 for round_index in range(agent.limits.rounds + 1):
@@ -121,6 +134,8 @@ class Runtime:
                         return text
                     ids = call_ids(completion.calls, seen)
                     if round_index == agent.limits.rounds or len(seen | ids) > agent.limits.calls:
+                        if mutation_seen:
+                            return await conclude()
                         raise ProviderError(
                             ErrorKind.INCOMPLETE, "Tool iteration or call limit reached."
                         )
@@ -138,6 +153,7 @@ class Runtime:
                         )  # Yield before any new action, including after approval.
                         reserve = 256 * (len(ids) - len(outputs) - 1)
                         result = await agent.handle(call, advertised, remaining - reserve)
+                        mutation_seen |= agent.policy.builder and "applied" in result.result
                         output = encoded(result.result)
                         if len(output) + reserve > remaining:
                             raise ProviderError(
@@ -159,6 +175,12 @@ class Runtime:
                     )
                     exchange = ToolExchange(tuple(calls), tuple(outputs), text, replay)
                     request = replace(request, exchanges=(*request.exchanges, exchange))
+                    if mutation_seen and (
+                        agent.finish_mutations
+                        or len(seen) == agent.limits.calls
+                        or round_index + 1 == agent.limits.rounds
+                    ):
+                        return await conclude()
                     on_round()
         except TimeoutError:
             raise ProviderError(ErrorKind.INCOMPLETE, "Agent turn deadline exceeded.") from None

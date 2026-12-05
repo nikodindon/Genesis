@@ -34,7 +34,7 @@ from genesis.tools.agent import Agent, Limits, ToolResult
 from genesis.tools.executor import Executor, encoded
 from genesis.tools.policy import Policy
 from genesis.tools.registry import SPECS
-from genesis.tools.workshop import Workshop, apply_change
+from genesis.tools.workshop import ProposalRejected, Workshop, apply_change
 from genesis.tools.workspace import Workspace
 
 
@@ -45,6 +45,8 @@ class Picker(ModalScreen[str | None]):
     #picker { width: 70; max-width: 95%; height: auto; max-height: 85%;
               padding: 1 2; border: round #60ded3; background: #09121b; color: #f0f8ff; }
     Picker.ascii #picker, Picker.ascii #observation { border: ascii #60ded3; }
+    Picker.ascii #choices, Picker.ascii #choices:focus { border: ascii #60ded3; }
+    Picker.ascii VerticalScroll, Picker.ascii #choices { scrollbar-size: 0 0; }
     #choices { height: auto; max-height: 18; }
     """
 
@@ -91,7 +93,18 @@ class ToolApproval(Picker):
     def compose(self) -> ComposeResult:
         with Vertical(id="picker"):
             with VerticalScroll(id="observation", can_focus=True):
-                yield Static(Text(terminal_text(self.title_text)))
+                text = Text()
+                for line in terminal_text(self.title_text).split("\n"):
+                    color = ""
+                    if getattr(self, "show_diff", False):
+                        if line.startswith(("--- ", "+++ ", "@@")):
+                            color = "bold cyan"
+                        elif line.startswith("-"):
+                            color = "red"
+                        elif line.startswith("+"):
+                            color = "green"
+                    text.append(line + "\n", style=color)
+                yield Static(text)
             yield OptionList(*(Option(Text(label)) for _, label in self.options), id="choices")
 
 
@@ -101,6 +114,7 @@ class HeadlessLogin(ModalScreen[None]):
     HeadlessLogin { align: center middle; background: #070d15 80%; }
     HeadlessLogin Vertical { width: 95%; height: 85%; border: round #35bfc0; padding: 1; }
     HeadlessLogin.ascii Vertical { border: ascii #60ded3; }
+    HeadlessLogin.ascii VerticalScroll { scrollbar-size: 0 0; }
     HeadlessLogin VerticalScroll { height: 1fr; }
     """
 
@@ -143,6 +157,7 @@ class DetailView(ModalScreen[None]):
     DetailView Vertical { width: 95%; height: 85%; border: round #60ded3;
                           background: #09121b; color: #f0f8ff; padding: 1; }
     DetailView.ascii Vertical { border: ascii #60ded3; }
+    DetailView.ascii VerticalScroll { scrollbar-size: 0 0; }
     DetailView VerticalScroll { height: 1fr; }
     """
 
@@ -165,6 +180,29 @@ class DetailView(ModalScreen[None]):
         self.dismiss()
 
 
+class Transcript(VerticalScroll):
+    following = True
+
+    def watch_scroll_y(self, old_value: float, new_value: float) -> None:
+        super().watch_scroll_y(old_value, new_value)
+        if self.is_mounted and round(old_value) != round(new_value):
+            self.following = new_value >= self.max_scroll_y
+            if self.following:
+                self.screen.query_one("#new-entries", Static).update("")
+
+    def changed(self) -> None:
+        if self.following:
+            self.call_after_refresh(self.follow_if_enabled)
+        else:
+            self.screen.query_one("#new-entries", Static).update(
+                "New activity - Ctrl+End for latest"
+            )
+
+    def follow_if_enabled(self) -> None:
+        if self.following:
+            self.scroll_end(animate=False, immediate=True)
+
+
 class GenesisApp(App[None]):
     TITLE = "GENESIS"
     CSS = """
@@ -175,8 +213,11 @@ class GenesisApp(App[None]):
     #sidebar { width: 30; border: round #345365; padding: 0 1; margin-left: 1; }
     .ascii #conversation, .ascii #sidebar, .ascii #prompt { border: ascii #60ded3; }
     .ascii #spinner { visibility: hidden; width: 0; }
+    .ascii VerticalScroll { scrollbar-size: 0 0; }
+    #ascii-footer { height: 1; background: #10232d; color: #d7e8ef; }
+    #new-entries { width: auto; color: #60ded3; }
     #messages { height: 1fr; scrollbar-gutter: stable; }
-    #activity { height: 1; color: #60ded3; }
+    #activity { height: 1; width: 1fr; color: #60ded3; }
     #spinner { height: 1; width: 8; display: none; color: #60ded3; }
     #activity-row { height: 1; }
     #prompt { border: tall #345365; }
@@ -258,15 +299,21 @@ class GenesisApp(App[None]):
         with Horizontal(id="layout"):
             with Vertical(id="conversation"):
                 yield Static("CONVERSATION", classes="accent")
-                yield VerticalScroll(id="messages")
+                yield Transcript(id="messages")
                 with Horizontal(id="activity-row"):
                     yield LoadingIndicator(id="spinner")
                     yield Static(id="activity")
+                    yield Static(id="new-entries")
                 yield Input(placeholder="Message Genesis · /help", id="prompt")
             with VerticalScroll(id="sidebar"):
                 yield Static("SYSTEM LINK", classes="accent")
                 yield Static(id="status-panel")
-        yield Footer()
+        if self.ascii_console:
+            yield Static(
+                "F2 Models | F3 Providers | F4 System | Ctrl+C Cancel / Exit", id="ascii-footer"
+            )
+        else:
+            yield Footer()
 
     def on_mount(self) -> None:
         self.screen.add_class("ascii" if self.ascii_console else "modern")
@@ -352,7 +399,10 @@ class GenesisApp(App[None]):
 
     def action_follow_history(self) -> None:
         if len(self.screen_stack) == 1:
-            self.query_one("#messages", VerticalScroll).scroll_end(animate=False)
+            messages = self.query_one(Transcript)
+            messages.following = True
+            self.query_one("#new-entries", Static).update("")
+            messages.changed()
 
     def _status(self) -> str:
         provider = self.entry.label if self.entry else terminal_label(self.selected)
@@ -374,26 +424,21 @@ class GenesisApp(App[None]):
         self.query_one("#spinner").display = bool(self.operation)
 
     def _append_transcript(self, message: str | Text, style: str = "", *, before=None) -> Static:
-        messages = self.query_one("#messages", VerticalScroll)
-        following = messages.is_vertical_scroll_end
+        messages = self.query_one(Transcript)
         row = Static(
             message if isinstance(message, Text) else Text(terminal_text(message), style=style),
             classes="entry",
         )
         messages.mount(row, before=before)
-        if following:
-            messages.scroll_end(animate=False)
+        messages.changed()
         return row
 
     def _flush_stream_preview(self) -> None:
         if self._active is not None and self._dirty:
-            messages = self.query_one("#messages", VerticalScroll)
-            following = messages.is_vertical_scroll_end
             self._active.update(
                 Text("Genesis\n", style="bold #60ded3").append("".join(self._parts))
             )
-            if following:
-                messages.scroll_end(animate=False)
+            self.query_one(Transcript).changed()
             self._dirty = False
 
     def _tool_row(self, item: dict, row: Static | None = None) -> None:
@@ -405,6 +450,7 @@ class GenesisApp(App[None]):
             text += " · " + summary
         if row is not None:
             row.update(Text(terminal_text(text), style="#60ded3"))
+            self.query_one(Transcript).changed()
         else:
             self._append_transcript(text, "#60ded3", before=self._active)
 
@@ -689,6 +735,7 @@ class GenesisApp(App[None]):
             Text("Genesis · streaming\nWaiting for the first text…"), classes="entry"
         )
         await self.query_one("#messages", VerticalScroll).mount(self._active)
+        self.query_one(Transcript).changed()
         self._parts = []
         self.metrics = ""
         start = perf_counter()
@@ -731,6 +778,7 @@ class GenesisApp(App[None]):
         def reset_preview() -> None:
             self._parts.clear()
             self._active.update(Text("Genesis · waiting for next response…"))
+            self.query_one(Transcript).changed()
             self._dirty = False
 
         async def mutate(name: str, args: dict) -> str:
@@ -738,6 +786,8 @@ class GenesisApp(App[None]):
                 return "denied"
             try:
                 proposal = await self.workshop.prepare(name, **args)
+            except ProposalRejected as error:
+                return error.status
             except (ValueError, OSError, TimeoutError):
                 return "conflict"
             return await apply_change(
@@ -794,6 +844,7 @@ class GenesisApp(App[None]):
                 self._shared_turns.update(range(prior_count - sent_count, prior_count + 1))
                 self.memory_status = "SQLite · saved"
             self._active.update(reply_text("Genesis", reply))
+            self.query_one(Transcript).changed()
             duration = perf_counter() - start
             self.metrics = f"Total {duration:.2f} s"
             if first is not None:
@@ -821,6 +872,7 @@ class GenesisApp(App[None]):
                 f"{data['preview']}\n\nTab / arrows scroll the preview; default is Deny."
             )
         screen = ToolApproval(title, [("no", "Deny"), ("yes", "Approve this once")])
+        screen.show_diff = stage == "mutation" and name in {"edit_file", "restore"}
 
         def done(value: str | None) -> None:
             if not answer.done():
@@ -832,6 +884,7 @@ class GenesisApp(App[None]):
         finally:
             if self.screen is screen:
                 screen.dismiss(None)
+            self.query_one(Transcript).changed()
 
     def _send(self, raw: str) -> None:
         prompt = clean(raw) if self.store else raw
@@ -1241,28 +1294,29 @@ class GenesisApp(App[None]):
         rows = await asyncio.to_thread(self.store.workshop_changes, self.workshop.key)
         lines = []
         for row in rows:
-            duration = ""
+            details = []
+            start = datetime.fromisoformat(row["proposed_at"])
+            if row["approved_at"]:
+                approval = (datetime.fromisoformat(row["approved_at"]) - start).total_seconds()
+                details.append(f"approved after {max(0, approval):.2f}s")
+            if row["execution_ms"] is not None:
+                details.append(f"execution {row['execution_ms']} ms")
             if row["finished_at"]:
-                start = datetime.fromisoformat(row["proposed_at"])
                 end = datetime.fromisoformat(row["finished_at"])
-                duration = f" · {max(0, (end - start).total_seconds()):.2f}s total"
-            recovery = " · /restore candidate" if row["recoverable"] else ""
-            lines.append(
-                f"#{row['id']} {row['action']} {row['path']} · {row['status']}{duration}{recovery}"
-            )
+                details.append(f"{max(0, (end - start).total_seconds()):.2f}s total")
+            if row["status"] in {"executing", "uncertain"}:
+                details.append("verify disk manually; do not retry blindly")
+            if row["recoverable"]:
+                details.append(f"/restore {row['id']}")
+            suffix = " · " + " · ".join(details) if details else ""
+            lines.append(f"#{row['id']} {row['action']} {row['path']} · {row['status']}{suffix}")
         self.push_screen(
             DetailView("Local Workshop journal", "\n".join(lines) or "No changes yet.")
         )
 
     async def _restore_change(self, change: int) -> None:
-        row = await asyncio.to_thread(self.store.recoverable_change, self.workshop.key, change)
         try:
-            proposal = await self.workshop.prepare(
-                "edit_file",
-                row["path"],
-                row["previous"],
-                restore_target=json.loads(row["after_fingerprint"]),
-            )
+            proposal = await self.workshop.prepare_restore(self.store, change)
         except (ValueError, OSError, TimeoutError):
             self._append_transcript(
                 "Restore refused: the file changed or is unavailable.", "yellow"

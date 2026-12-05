@@ -61,6 +61,7 @@ MIGRATIONS = (
            proposed_at TEXT NOT NULL,
            approved_at TEXT, finished_at TEXT, previous TEXT, after_fingerprint TEXT)""",
     ),
+    ("ALTER TABLE workshop_changes ADD COLUMN execution_ms INTEGER",),
 )
 
 

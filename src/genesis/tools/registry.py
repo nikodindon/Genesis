@@ -2,6 +2,10 @@
 
 from genesis.tools.schema import ToolSpec
 
+_OUTCOME = (
+    " Use the returned outcome as authoritative. Do not repeat a proposal when retryable is false."
+)
+
 SPECS = {
     tool.name: tool
     for tool in (
@@ -17,14 +21,18 @@ SPECS = {
         ToolSpec("read_file", "Read a bounded UTF-8 text file inside the workspace.", ("path",)),
         ToolSpec(
             "create_directory",
-            "Propose a new workspace directory. No parents are created.",
+            "Propose a new workspace directory. No parents are created." + _OUTCOME,
             ("path",),
         ),
-        ToolSpec("write_file", "Propose a new workspace file. Never overwrites.", ("path", "text")),
+        ToolSpec(
+            "write_file",
+            "Propose a new workspace file. Never overwrites." + _OUTCOME,
+            ("path", "text"),
+        ),
         ToolSpec(
             "edit_file",
             "Propose full replacement of an existing text file, with local diff "
-            "and a snapshot precondition checked after approval.",
+            "and a snapshot precondition checked after approval." + _OUTCOME,
             ("path", "text"),
         ),
         ToolSpec("run_command", "Reserved: structured program execution (disabled)."),

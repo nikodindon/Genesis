@@ -6,6 +6,7 @@ from collections.abc import AsyncGenerator, Awaitable, Callable
 import httpx
 
 from genesis.providers.base import (
+    FINAL_TOOL_INSTRUCTIONS,
     TOOL_INSTRUCTIONS,
     Completed,
     ErrorKind,
@@ -139,19 +140,21 @@ class OpenAIOAuth:
                     {
                         "type": "namespace",
                         "name": "genesis",
-                        "description": "Controlled local read-only inventory",
+                        "description": "Controlled local tools with explicit permission policy",
                         "tools": [
                             dict(tool, type="function", strict=True) for tool in request.tools
                         ],
                     }
                 ],
             )
-            for exchange in request.exchanges:
-                body["input"].extend(exchange.replay)
-                body["input"].extend(
-                    {"type": "function_call_output", "call_id": call.id, "output": output}
-                    for call, output in zip(exchange.calls, exchange.outputs, strict=True)
-                )
+        if request.finalizing:
+            body["instructions"] = f"{TOOL_INSTRUCTIONS} {FINAL_TOOL_INSTRUCTIONS}"
+        for exchange in request.exchanges:
+            body["input"].extend(exchange.replay)
+            body["input"].extend(
+                {"type": "function_call_output", "call_id": call.id, "output": output}
+                for call, output in zip(exchange.calls, exchange.outputs, strict=True)
+            )
         fragments: dict[str, str] = {}
         announced: set[str] = set()
         try:

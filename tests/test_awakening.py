@@ -194,8 +194,13 @@ def test_persistent_session_requires_consent_before_replaying_context(tmp_path):
             await submit(app, pilot, "/new Side project")
             assert not app.runtime.history and app.session_count == 2
             await submit(app, pilot, "/sessions")
+            async with asyncio.timeout(3):
+                while not isinstance(app.screen, Picker):
+                    await pilot.pause()
             await pilot.press("down", "enter")
-            await pilot.pause()
+            async with asyncio.timeout(3):
+                while app.operation:
+                    await pilot.pause()
             assert app.session["title"] == "Long-running project"
             await submit(app, pilot, "/exit")
 

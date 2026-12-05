@@ -15,6 +15,10 @@ CAP = 2048
 MAX_ENTRIES = 256
 
 
+class ExistingTarget(ValueError):
+    pass
+
+
 def mount(fd):
     with open(f"/proc/self/fdinfo/{fd}") as stream:
         return next(line for line in stream if line.startswith("mnt_id:"))
@@ -93,9 +97,12 @@ def snapshot(parent, name, expected, edit):
     try:
         info = os.fstat(fd)
         same_mount(expected, fd)
+        if not edit:
+            if stat.S_ISREG(info.st_mode) or stat.S_ISDIR(info.st_mode):
+                raise ExistingTarget()
+            raise ValueError("unsafe target")
         if (
-            not edit
-            or not stat.S_ISREG(info.st_mode)
+            not stat.S_ISREG(info.st_mode)
             or info.st_nlink != 1
             or info.st_uid != os.getuid()
             or info.st_mode & 0o7133
@@ -213,12 +220,13 @@ if __name__ == "__main__":
             else:
                 output = perform(root, value, sys.argv[1] == "commit")
         print(json.dumps(output, ensure_ascii=False))
+    except (ExistingTarget, FileExistsError):
+        print('{"rejected":true,"reason":"exists"}')
     except (
         ValueError,
         KeyError,
         BlockingIOError,
         FileNotFoundError,
-        FileExistsError,
         NotADirectoryError,
     ):
         print('{"rejected":true}')
