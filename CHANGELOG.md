@@ -2,6 +2,11 @@
 
 All notable changes to Genesis will be documented here.
 
+## Workshop Hardening Hotfix
+
+- Keep zero-width ASCII scrollbars but remove the stable gutter from the ASCII transcript. Textual 1.0 otherwise clips the transcript contents to zero columns. Modern terminals keep their existing gutter.
+- Show Observer or Builder in the conversation heading and distinguish context sharing, Builder activation and write approval. Add visible-render and Bash/PTY regressions for long saved conversations at 160×45 and 80×25.
+
 ## The Workshop Hardening
 
 - Record the owner's QEMU verification of Workshop creation, edit, restore and read/disclose approvals. The hardening itself has a separate synthetic test recipe.

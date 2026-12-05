@@ -217,6 +217,8 @@ class GenesisApp(App[None]):
     #ascii-footer { height: 1; background: #10232d; color: #d7e8ef; }
     #new-entries { width: auto; color: #60ded3; }
     #messages { height: 1fr; scrollbar-gutter: stable; }
+    /* Textual 1.0 splits the viewport at column zero with a stable, zero-width gutter. */
+    .ascii #messages { scrollbar-gutter: auto; }
     #activity { height: 1; width: 1fr; color: #60ded3; }
     #spinner { height: 1; width: 8; display: none; color: #60ded3; }
     #activity-row { height: 1; }
@@ -298,7 +300,7 @@ class GenesisApp(App[None]):
         yield Static("GENESIS  /  CONSOLE", id="brand")
         with Horizontal(id="layout"):
             with Vertical(id="conversation"):
-                yield Static("CONVERSATION", classes="accent")
+                yield Static("CONVERSATION | Observer", id="conversation-heading", classes="accent")
                 yield Transcript(id="messages")
                 with Horizontal(id="activity-row"):
                     yield LoadingIndicator(id="spinner")
@@ -420,6 +422,8 @@ class GenesisApp(App[None]):
 
     def _display_status(self) -> None:
         self.query_one("#status-panel", Static).update(Text(self._status()))
+        mode = "Builder" if self.policy.builder else "Observer"
+        self.query_one("#conversation-heading", Static).update(Text(f"CONVERSATION | {mode}"))
         self.query_one("#activity", Static).update(Text(self.operation or self.metrics))
         self.query_one("#spinner").display = bool(self.operation)
 
@@ -868,7 +872,8 @@ class GenesisApp(App[None]):
         )
         if stage == "mutation":
             title = (
-                f"Apply {name} once?\nWorkspace: {data['workspace']}\nPath: {data['path']}\n\n"
+                f"WORKSPACE WRITE APPROVAL\nApply {name} once?\n"
+                f"Workspace: {data['workspace']}\nPath: {data['path']}\n\n"
                 f"{data['preview']}\n\nTab / arrows scroll the preview; default is Deny."
             )
         screen = ToolApproval(title, [("no", "Deny"), ("yes", "Approve this once")])
@@ -919,6 +924,7 @@ class GenesisApp(App[None]):
         ):
             self.push_screen(
                 Picker(
+                    "CONTEXT SHARING (not write approval)\n"
                     f"Send to {self.entry.label}: this prompt and {count} completed prior turn(s)? "
                     "Replies may summarize tools; raw tool results and saved user memories "
                     "are not replayed.",
@@ -1171,6 +1177,7 @@ class GenesisApp(App[None]):
             if self.workshop and self.store and self.session and not self.coarse_only:
                 self.push_screen(
                     Picker(
+                        "BUILDER ACTIVATION (no write)\n"
                         f"Enable Builder for this process only?\n{self.workshop.workspace.path}",
                         [
                             ("no", "Keep Observer"),
@@ -1288,6 +1295,7 @@ class GenesisApp(App[None]):
             return
         self.executor = Executor(self.workshop.workspace)
         self.policy = Policy(workspace=True, builder=True)
+        self._display_status()
         self._append_transcript("Builder enabled for this process. Forge remains unavailable.")
 
     async def _changes(self) -> None:

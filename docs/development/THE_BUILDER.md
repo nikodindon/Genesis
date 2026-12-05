@@ -83,7 +83,7 @@ no fixture written by a model is executed. A Bubblewrap skip is not acceptance.
 
 ```bash
 python -m pytest -q -rs tests/test_workshop.py tests/test_first_tools.py \
-  tests/test_console.py tests/test_terminal_exit.py
+  tests/test_console.py tests/test_workshop_hotfix.py tests/test_terminal_exit.py
 ```
 
 The concurrency tests pause on the actual approval callback, change a synthetic
@@ -92,6 +92,15 @@ and no-replace creation; the identity, restart, cancellation and PTY tests are
 separate. For the shortened native-console check, open an edit approval, inspect
 the literal red/green diff and ASCII choices, then Page Up during a response and
 press Ctrl+End to resume following. Check `/changes` and `/exit`.
+
+For the transcript hotfix, reopen a long saved session without clearing memory.
+Check that the latest text is visible, then use Page Up, Page Down and Ctrl+End.
+Use `/builder on` and confirm **BUILDER ACTIVATION**; the heading should switch
+to Builder. Ask to create a fresh synthetic text file. **CONTEXT SHARING**, if
+shown, only permits sending the selected history; only **WORKSPACE WRITE
+APPROVAL** permits creating the file. Verify the tool result and final reply are
+visible, then check `/changes` and `/exit`. If the model does not propose a
+write, no write approval or journal entry is expected.
 
 ### Repeated mutation proposals
 

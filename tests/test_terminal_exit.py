@@ -11,21 +11,32 @@ from time import monotonic
 
 import pytest
 
+from genesis.memory.store import Store
+
 pytestmark = pytest.mark.skipif(sys.platform != "linux", reason="Linux PTY and Textual driver")
 
 
 @pytest.mark.parametrize("terminal", ["linux", "xterm-256color"])
-def test_exit_restores_terminal_before_returning_to_bash(tmp_path, terminal):
+@pytest.mark.parametrize("width,height", [(80, 25), (160, 45)])
+def test_exit_restores_terminal_before_returning_to_bash(tmp_path, terminal, width, height):
     import pty
     import termios
 
     bash = shutil.which("bash")
     if not bash or os.geteuid() == 0:
         pytest.skip("Requires Bash and an unprivileged user")
+    store = Store(tmp_path / "data")
+    store.initialize()
+    session, _ = store.resume()
+    for i in range(14):
+        turn = store.begin(session["id"], f"Archived prompt {i}", "fixture", "fixture")
+        store.finish(turn, "\n\n".join(["Long local reply. " * 8] * 24), "completed")
+    pending = store.begin(session["id"], "Partial local prompt", "fixture", "fixture")
+    store.finish(pending, "VISIBLE LOCAL TAIL", "interrupted")
     master, slave = pty.openpty()
     process = None
     try:
-        termios.tcsetwinsize(slave, (25, 80))
+        termios.tcsetwinsize(slave, (height, width))
         before = termios.tcgetattr(slave)
         env = {
             "PATH": os.defpath,
@@ -64,7 +75,7 @@ def test_exit_restores_terminal_before_returning_to_bash(tmp_path, terminal):
                 if error.errno != errno.EIO:
                     raise
                 break
-            if not sent and b"Message Genesis" in output:
+            if not sent and b"VISIBLE LOCAL TAIL" in output:
                 os.write(master, b"/exit\r")
                 sent = True
             if b"GENESIS-RETURNED-TO-BASH" in output:
