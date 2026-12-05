@@ -10,11 +10,11 @@ Rather than providing a predefined desktop full of applications, Genesis explore
 
 **Windows 11 + QEMU:** follow the [First Boot guide](docs/development/FIRST_BOOT.md) for Debian 13, SSH, browserless OAuth, and opt-in TTY1 startup.
 
-> **Signing in from a headless VM?** Follow the [tested Windows/QEMU OAuth walkthrough (French)](docs/development/OAUTH_QEMU.md). Use `genesis-contact login` over SSH, copy the authorization URL from Bash, forward the exact dynamic callback port, then open the Windows browser. This path succeeded on December 5, 2026; automatic TTY1 startup and full VM acceptance remain pending.
+> **Signing in from a headless VM?** Follow the [tested Windows/QEMU OAuth walkthrough (French)](docs/development/OAUTH_QEMU.md). Use `genesis-contact login` over SSH, copy the authorization URL from Bash, forward the exact dynamic callback port, then open the Windows browser. This path succeeded on December 5, 2026; TTY1 startup and clean reboot were subsequently verified.
 
-PowerShell 5.1 users with SSH key authentication can try `scripts/qemu/windows/connect-oauth.ps1`; the owner reports successful sign-in on Windows; cancellation and renewal in the VM remain to be qualified. See the [native console guide](docs/development/CONSOLE.md) and the [Day Zero acceptance checklist](docs/development/DAY_ZERO.md).
+PowerShell 5.1 users with SSH key authentication can try `scripts/qemu/windows/connect-oauth.ps1`; the owner reports successful sign-in on Windows; cancellation was also verified; effective renewal in the VM remains pending. See the [native console guide](docs/development/CONSOLE.md) and the [Day Zero acceptance checklist](docs/development/DAY_ZERO.md).
 
-**Project status — First Boot Polish:** Debian/QEMU boot, manual tunneled OAuth and a live Luna tool round trip were verified on Windows 11 by the project owner. The owner also reports successful Windows helper sign-in, native ASCII console, Luna/Sol tool calls, read-only Bubblewrap and independent TTYs. Final Day Zero acceptance remains pending. Genesis cannot write files or launch commands on a model's behalf.
+**Project status — Day Zero (2026-12-05):** the owner verified native QEMU boot, OAuth sign-in and cancellation, Luna/Sol tools, read-only Bubblewrap, independent TTYs, TTY1 autostart, clean reboot and terminal exit (`4396ea3`). A private 2.51 GiB QCOW2 backup passed structural checks on source and copy. See [Day Zero results](docs/development/DAY_ZERO.md). Effective VM token renewal and restoration testing remain pending. Genesis cannot write files or launch commands on a model's behalf; The Builder is next.
 
 ## Try First Tools on Linux
 
