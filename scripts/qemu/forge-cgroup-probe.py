@@ -1,5 +1,6 @@
 """Run fixed, bounded cgroup fixtures only in the dedicated lab service."""
 
+import hashlib
 import json
 import os
 import subprocess
@@ -9,6 +10,7 @@ from contextlib import contextmanager
 from pathlib import Path
 
 ROOT = Path("/sys/fs/cgroup")
+PROVENANCE = Path("/etc/forge-install-provenance.json")
 CONTROLLERS = {"cpu", "memory", "pids"}
 
 
@@ -160,6 +162,12 @@ def main() -> dict:
         manager.mkdir()
     write(manager / "cgroup.procs", str(os.getpid()))
     write(base / "cgroup.subtree_control", "+cpu +memory +pids")
+    provenance = None
+    if PROVENANCE.exists():
+        provenance = json.loads(PROVENANCE.read_text())
+        for path, digest in provenance["installed_sha256"].items():
+            if hashlib.sha256(Path(path).read_bytes()).hexdigest() != digest:
+                raise RuntimeError(f"Installed fixture file differs from transfer: {path}")
     report = {
         "kernel": os.uname().release,
         "debian_version": Path("/etc/debian_version").read_text().strip(),
@@ -172,6 +180,8 @@ def main() -> dict:
         report["sandbox"] = runpy.run_path("/usr/local/lib/forge-sandbox/forge-sandbox-probe.py")[
             "campaign"
         ]()
+    if provenance is not None:
+        report["provenance"] = provenance
     return report
 
 

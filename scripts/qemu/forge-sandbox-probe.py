@@ -13,7 +13,13 @@ from pathlib import Path
 sys.path.insert(0, "/usr/local/lib/forge-sandbox")
 
 from genesis.forge.plan import Operation, manifest  # noqa: E402
-from genesis.forge.sandbox import STAGING, recover_interrupted, require_lab, run  # noqa: E402
+from genesis.forge.sandbox import (  # noqa: E402
+    STAGING,
+    recover_interrupted,
+    require_lab,
+    run,
+    runtime_profile,  # noqa: E402
+)
 
 ISOLATION = b"""\
 import errno, os, resource, socket
@@ -109,6 +115,8 @@ def network_case(run_case):
 
 
 def campaign():
+    profile = runtime_profile()
+
     def run_case(source, operation=Operation.RUN, *, dependencies=None, **options):
         files = {"main.py": source, **(dependencies or {})}
         return run(manifest(operation, "main.py", files), files, **options)
@@ -201,8 +209,19 @@ def campaign():
     versions.append(
         subprocess.check_output(["/usr/bin/bwrap", "--version"], text=True, timeout=2).strip()
     )
+    task_probe = run_case(b"print('must-not-launch')\n", probe_one_task=True)
+    task_pass = (
+        task_probe["status"] == "failed"
+        and task_probe["stdout"] == ""
+        and bool(task_probe["pids_denials"])
+        and task_probe["cleanup"] == "cgroup_removed"
+    )
+    profile_stable = runtime_profile() == profile
     return {
-        "pass": passed and mismatch_denied and crash["pass"],
+        "pass": passed and mismatch_denied and crash["pass"] and task_pass and profile_stable,
+        "task_bootstrap": {"pass": task_pass, **task_probe},
+        "runtime_profile": profile,
+        "runtime_profile_stable": profile_stable,
         "cases": results,
         "manifest_mismatch_denied": mismatch_denied,
         "crash": crash,

@@ -19,6 +19,16 @@ DISK = "forge-lab.qcow2"
 MARKER = "forge-qualification-v1"
 SIGNER = "DF9B9C49EAA9298432589D76DA87E80D6294BE9B"
 PREFIX = b"FORGE_CGROUP_REPORT "
+PROVENANCE = "forge-install-provenance.json"
+SANDBOX_ROOT = "/usr/local/lib/forge-sandbox"
+INSTALLED = {
+    "forge-cgroup-probe.py": "/usr/local/lib/forge-cgroup-probe.py",
+    "forge-cgroup-probe.service": "/etc/systemd/system/forge-cgroup-probe.service",
+    "forge-sandbox-probe.py": f"{SANDBOX_ROOT}/forge-sandbox-probe.py",
+    "plan.py": f"{SANDBOX_ROOT}/genesis/forge/plan.py",
+    "sandbox.py": f"{SANDBOX_ROOT}/genesis/forge/sandbox.py",
+    "schema.py": f"{SANDBOX_ROOT}/genesis/tools/schema.py",
+}
 PACKAGES = {
     "bubblewrap_0.12.0-1~deb13u1_amd64.deb": (
         "70aca4fa8daeacb677ec00e8063eb586f08ae3d94b1f11e684370b5524c43431"
@@ -29,7 +39,17 @@ PACKAGES = {
 }
 
 
-def sandbox_bundle(directory: Path) -> tuple[dict[str, bytes], bytes]:
+def source_bytes(path: Path, revision: str | None) -> bytes:
+    if revision is None:
+        return path.read_bytes()
+    root = HERE.parents[1]
+    return subprocess.check_output(
+        ["git", "-C", str(root), "show", f"{revision}:{path.relative_to(root).as_posix()}"],
+        timeout=10,
+    )
+
+
+def sandbox_bundle(directory: Path, revision: str | None = None) -> tuple[dict[str, bytes], bytes]:
     files = {}
     commands = []
     for name, digest in PACKAGES.items():
@@ -40,15 +60,14 @@ def sandbox_bundle(directory: Path) -> tuple[dict[str, bytes], bytes]:
         files[name] = data
         commands.append(f"cp /{name} /target/tmp/{name}")
     commands.append("in-target dpkg -i " + " ".join(f"/tmp/{name}" for name in PACKAGES))
-    root = "/usr/local/lib/forge-sandbox"
     sources = {
         "forge-sandbox-probe.py": (HERE / "forge-sandbox-probe.py", "forge-sandbox-probe.py"),
     }
     for path in ("genesis/forge/plan.py", "genesis/forge/sandbox.py", "genesis/tools/schema.py"):
         sources[Path(path).name] = (HERE.parents[1] / "src" / path, path)
     for name, (source, dest) in sources.items():
-        files[name] = source.read_bytes()
-        commands.append(f"install -D -m 0644 /{name} /target{root}/{dest}")
+        files[name] = source_bytes(source, revision)
+        commands.append(f"install -D -m 0644 /{name} /target{SANDBOX_ROOT}/{dest}")
     return files, (" && " + " && ".join(commands)).encode("ascii")
 
 
@@ -66,7 +85,7 @@ def archive(files: dict[str, bytes]) -> bytes:
     return gzip.compress(output, mtime=0)
 
 
-def verify(iso: Path, keyring: Path) -> None:
+def verify(iso: Path, keyring: Path) -> str:
     if not re.fullmatch(r"debian-13\.\d+\.\d+-amd64-netinst\.iso", iso.name):
         raise ValueError("An official Debian 13 amd64 netinst ISO filename is required")
     sums = iso.parent / "SHA512SUMS"
@@ -86,6 +105,7 @@ def verify(iso: Path, keyring: Path) -> None:
         actual = hashlib.file_digest(stream, "sha512").hexdigest()
     if matches != [actual]:
         raise ValueError("Debian ISO digest mismatch")
+    return actual
 
 
 def common(directory: Path) -> list[str]:
@@ -119,12 +139,26 @@ def common(directory: Path) -> list[str]:
     ]
 
 
-def install(directory: Path, media: Path, keyring: Path, packages: Path | None = None) -> None:
+def install(
+    directory: Path,
+    media: Path,
+    keyring: Path,
+    packages: Path | None = None,
+    revision: str | None = None,
+) -> None:
     if directory.exists():
         raise ValueError("Refusing to install into an existing directory")
+    if revision is not None:
+        if packages is None or not re.fullmatch(r"[0-9a-f]{40}", revision):
+            raise ValueError("--revision requires a full commit ID and --sandbox-packages")
+        for path in (Path(__file__).resolve(), HERE / "forge-lab.py"):
+            if source_bytes(path, revision).replace(b"\r\n", b"\n") != path.read_bytes().replace(
+                b"\r\n", b"\n"
+            ):
+                raise ValueError(f"Host script differs from selected revision: {path.name}")
     with TemporaryDirectory(prefix="forge-install-", dir=directory.parent) as temp:
         staging = Path(temp)
-        verify(media, keyring)
+        iso_digest = verify(media, keyring)
         kernel = staging / "vmlinuz"
         initrd = staging / "initrd.gz"
         for path in (kernel, initrd):
@@ -143,13 +177,26 @@ def install(directory: Path, media: Path, keyring: Path, packages: Path | None =
         alphabet = "./0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
         digest = "".join(secrets.choice(alphabet) for _ in range(85)) + secrets.choice("./01")
         root_hash = f"$6${secrets.token_hex(8)}${digest}".encode("ascii")
-        preseed = (HERE / "forge-preseed.cfg").read_bytes()
-        files, extra = sandbox_bundle(packages) if packages is not None else ({}, b"")
+        preseed = source_bytes(HERE / "forge-preseed.cfg", revision)
+        files, extra = sandbox_bundle(packages, revision) if packages is not None else ({}, b"")
+        for name in ("forge-cgroup-probe.py", "forge-cgroup-probe.service"):
+            files[name] = source_bytes(HERE / name, revision)
+        provenance = None
+        if revision is not None:
+            provenance = {
+                "revision": revision,
+                "iso_sha512": iso_digest,
+                "packages_sha256": PACKAGES,
+                "installed_sha256": {
+                    dest: hashlib.sha256(files[name]).hexdigest()
+                    for name, dest in INSTALLED.items()
+                },
+            }
+            files[PROVENANCE] = json.dumps(provenance, sort_keys=True).encode("ascii")
+            extra += f" && install -m 0644 /{PROVENANCE} /target/etc/{PROVENANCE}".encode("ascii")
         files["preseed.cfg"] = preseed.replace(b"@UNUSABLE_RANDOM_HASH@", root_hash).replace(
             b"@SANDBOX_INSTALL@", extra
         )
-        for name in ("forge-cgroup-probe.py", "forge-cgroup-probe.service"):
-            files[name] = (HERE / name).read_bytes()
         with initrd.open("ab") as stream:
             stream.write(archive(files))
         subprocess.run(
@@ -177,6 +224,8 @@ def install(directory: Path, media: Path, keyring: Path, packages: Path | None =
             timeout=600,
         )
         (directory / MARKER).write_text("Installer exited; verify with measure.\n")
+        if provenance is not None:
+            (directory / PROVENANCE).write_bytes(files[PROVENANCE])
 
 
 def measurement(log: Path) -> dict | None:
@@ -189,6 +238,20 @@ def measurement(log: Path) -> dict | None:
             if line.endswith(b"\n") and line.startswith(PREFIX):
                 return json.loads(line[len(PREFIX) :])
     return None
+
+
+def verify_evidence(directory: Path, result: dict, revision: str | None, profile: str | None):
+    if revision is not None:
+        installed = json.loads((directory / PROVENANCE).read_bytes())
+        if installed.get("revision") != revision or result.get("provenance") != installed:
+            raise ValueError("Host, requested and measured fixture revisions differ")
+    if profile is not None:
+        sandbox = result.get("sandbox", {})
+        if (
+            sandbox.get("runtime_profile_stable") is not True
+            or sandbox.get("runtime_profile", {}).get("sha256") != profile
+        ):
+            raise ValueError("Measured runtime does not match the reviewed profile")
 
 
 def measure(directory: Path) -> dict:
@@ -255,9 +318,14 @@ def main() -> None:
     installer.add_argument("iso", type=Path)
     installer.add_argument("--keyring", type=Path, required=True)
     installer.add_argument("--sandbox-packages", type=Path)
+    installer.add_argument(
+        "--revision", help="Pin the installed fixture bundle to a full Git commit"
+    )
     probe = sub.add_parser("measure")
     probe.add_argument("directory", type=Path)
     probe.add_argument("--sandbox", action="store_true", help="Require the sandbox fixture report")
+    probe.add_argument("--expect-revision", help="Require matching host and guest provenance")
+    probe.add_argument("--expect-profile", help="Require the same measured runtime fingerprint")
     args = parser.parse_args()
     if hasattr(os, "geteuid") and os.geteuid() == 0:
         parser.exit(1, "Do not run the lab as root.\n")
@@ -271,10 +339,12 @@ def main() -> None:
                 args.iso.absolute(),
                 args.keyring.absolute(),
                 args.sandbox_packages,
+                args.revision,
             )
         else:
             result = measure(args.directory.absolute())
             print(json.dumps(result, indent=2, sort_keys=True))
+            verify_evidence(args.directory, result, args.expect_revision, args.expect_profile)
             checks = result.get("measurements", {})
             if (
                 not all(

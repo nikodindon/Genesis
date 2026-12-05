@@ -63,6 +63,26 @@ def test_modified_sandbox_package_is_rejected(qualification, tmp_path):
         qualification.sandbox_bundle(tmp_path)
 
 
+def test_evidence_requires_same_revision_and_profile(qualification, tmp_path):
+    provenance = {"revision": "a" * 40, "installed_sha256": {"sandbox.py": "aa"}}
+    (tmp_path / qualification.PROVENANCE).write_text(json.dumps(provenance))
+    report = {
+        "provenance": provenance,
+        "sandbox": {
+            "runtime_profile": {"sha256": "bb"},
+            "runtime_profile_stable": True,
+        },
+    }
+    qualification.verify_evidence(tmp_path, report, "a" * 40, "bb")
+    with pytest.raises(ValueError, match="revisions differ"):
+        qualification.verify_evidence(tmp_path, report, "c" * 40, "bb")
+    with pytest.raises(ValueError, match="reviewed profile"):
+        qualification.verify_evidence(tmp_path, report, "a" * 40, "cc")
+    report["sandbox"]["runtime_profile_stable"] = False
+    with pytest.raises(ValueError, match="reviewed profile"):
+        qualification.verify_evidence(tmp_path, report, "a" * 40, "bb")
+
+
 def test_media_requires_both_pinned_signer_and_exact_digest(qualification, tmp_path, monkeypatch):
     iso = tmp_path / "debian-13.8.0-amd64-netinst.iso"
     iso.write_bytes(b"trusted sample")

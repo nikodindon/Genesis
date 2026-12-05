@@ -2,6 +2,8 @@
 
 import ctypes
 import errno
+import hashlib
+import json
 import os
 import platform
 import selectors
@@ -16,10 +18,50 @@ from genesis.forge.plan import Manifest, manifest
 
 CGROUP = "/system.slice/forge-cgroup-probe.service"
 PYTHON = "/usr/bin/python3.13"
+STDLIB = "/usr/lib/python3.13"
+BWRAP = "/usr/bin/bwrap"
+LIBRARIES = tuple(
+    f"/lib/x86_64-linux-gnu/{name}"
+    for name in ("libc.so.6", "libm.so.6", "libz.so.1", "libexpat.so.1", "libffi.so.8")
+) + ("/lib64/ld-linux-x86-64.so.2",)
 OUTPUT_CAP = 8192
 WALL_SECONDS = 3
 CPU_BUDGET_USEC = 350_000  # sampled, not a hard per-instruction boundary
 STAGING = Path("/run/forge-sandbox-lab")
+
+
+def runtime_profile() -> dict:
+    """Record the trusted lab runtime; not an attestation or an activation token."""
+
+    def digest(path):
+        with Path(path).open("rb") as stream:
+            return hashlib.file_digest(stream, "sha256").hexdigest()
+
+    tree = []
+    for path in sorted(Path(STDLIB).rglob("*")):
+        relative = path.relative_to(STDLIB).as_posix()
+        if path.is_symlink():
+            tree.append((relative, "symlink", os.readlink(path)))
+        elif path.is_file():
+            tree.append((relative, "file", digest(path)))
+        elif not path.is_dir():
+            raise RuntimeError("Unexpected runtime file type")
+    profile = {
+        "kernel": platform.release(),
+        "arch": platform.machine(),
+        "stdlib": STDLIB,
+        "stdlib_sha256": hashlib.sha256(json.dumps(tree).encode()).hexdigest(),
+        "files_sha256": {
+            path: digest(path)
+            for path in (BWRAP, PYTHON, *LIBRARIES, "/lib/x86_64-linux-gnu/libseccomp.so.2")
+        },
+        "sandbox_sha256": digest(__file__),
+    }
+    return {
+        **profile,
+        "sha256": hashlib.sha256(json.dumps(profile, sort_keys=True).encode()).hexdigest(),
+    }
+
 
 # Native amd64 only. No sockets, fork/clone, mount, namespace creation, ptrace,
 # ioctl, io_uring, pidfds, memfd, executable permission changes or signal sending.
@@ -149,7 +191,7 @@ def seccomp():
 
 def command(sources: Path, filter_fd: int, approved: Manifest) -> list[str]:
     args = [
-        "/usr/bin/bwrap",
+        BWRAP,
         "--unshare-all",
         "--unshare-user",
         "--unshare-cgroup",
@@ -165,20 +207,15 @@ def command(sources: Path, filter_fd: int, approved: Manifest) -> list[str]:
         PYTHON,
         PYTHON,
         "--ro-bind",
-        "/usr/lib/python3.13",
-        "/usr/lib/python3.13",
+        STDLIB,
+        STDLIB,
         "--ro-bind",
         str(sources),
         "/sources",
     ]
-    for lib in ("libc.so.6", "libm.so.6", "libz.so.1", "libexpat.so.1", "libffi.so.8"):
-        path = f"/lib/x86_64-linux-gnu/{lib}"
+    for path in LIBRARIES:
         args += ["--ro-bind", path, path]
-    loader = "/lib64/ld-linux-x86-64.so.2"
     return args + [
-        "--ro-bind",
-        loader,
-        loader,
         "--size",
         "1048576",
         "--tmpfs",
@@ -270,7 +307,12 @@ def supervise(proc, cancel, deadline, group, observe):
 
 
 def run(
-    approved: Manifest, sources: dict[str, bytes], *, cancel=lambda: False, observe=None
+    approved: Manifest,
+    sources: dict[str, bytes],
+    *,
+    cancel=lambda: False,
+    observe=None,
+    probe_one_task: bool = False,
 ) -> dict:
     """The lab passes in-memory fixtures; no workspace intake or approval UI exists."""
     base = require_lab()
@@ -294,7 +336,7 @@ def run(
                 "cpu.max": "20000 100000",
                 "memory.max": "67108864",
                 "memory.swap.max": "0",
-                "pids.max": "8",
+                "pids.max": "1" if probe_one_task else "8",
             }.items():
                 control = group / name
                 control.write_text(limit)
@@ -339,6 +381,7 @@ def run(
             cpu = sample(group / "cpu.stat", "usage_usec")
             oom = sample(group / "memory.events", "oom_kill")
             throttled = sample(group / "cpu.stat", "nr_throttled")
+            pids_denials = sample(group / "pids.events", "max")
             peak = (
                 (group / "memory.peak").read_text().strip()
                 if (group / "memory.peak").exists()
@@ -350,7 +393,7 @@ def run(
             "status": reason
             or (
                 "measurement_unavailable"
-                if None in (cpu, oom, peak)
+                if None in (cpu, oom, peak, pids_denials)
                 else "resource_limit"
                 if oom
                 else "cpu_limit"
@@ -363,6 +406,7 @@ def run(
             "cpu_usec": cpu,
             "cpu_throttled_periods": throttled,
             "oom_kill_events": oom,
+            "pids_denials": pids_denials,
             "memory_peak_bytes": int(peak) if peak is not None else None,
             "wall_ms": round((time.monotonic() - start) * 1000),
             "truncated": reason == "output_limit",

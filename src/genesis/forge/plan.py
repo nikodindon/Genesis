@@ -37,6 +37,10 @@ class Manifest:
     sha256: str
 
 
+def source_path(path: str) -> bool:
+    return isinstance(path, str) and bool(_PYTHON_PATH.fullmatch(path)) and workspace_path(path)
+
+
 def manifest(operation: Operation, entry: str, inputs: Mapping[str, bytes]) -> Manifest:
     """Describe literal, already-collected bytes. A match is not an approval.
 
@@ -49,11 +53,7 @@ def manifest(operation: Operation, entry: str, inputs: Mapping[str, bytes]) -> M
     total = 0
     files = []
     for path, body in inputs.items():
-        if (
-            not isinstance(path, str)
-            or not _PYTHON_PATH.fullmatch(path)
-            or not workspace_path(path)
-        ):
+        if not source_path(path):
             raise ValueError("Invalid Python source path")
         if type(body) is not bytes or len(body) > MAX_FILE_BYTES:
             raise ValueError("Expected bounded, immutable source bytes")
