@@ -15,13 +15,13 @@ The TUI should be a client of the runtime, not the owner of the runtime. Long-ru
 
 ## Privilege boundaries
 
-The model proposes actions. A deterministic policy layer validates them. A restricted executor performs approved operations. Privileged operations should be exposed through narrow, auditable interfaces rather than arbitrary root shell access.
+The model proposes actions. A deterministic policy layer validates them. A restricted executor performs approved operations. Privileged operations should be exposed through narrow, auditable interfaces rather than arbitrary root shell access. First Contact does not execute tools. Before adding execution, run it behind a separate OS identity or an equivalent sandbox with an explicit workspace mount and no access to credentials, the runtime's home directory, or its inherited secret environment.
 
 ## Model providers
 
 The runtime owns a provider-neutral message/event interface (streamed text, tool requests/results, completion and errors). The TUI chooses a provider and model; it does not handle credentials. Initial priority is `openai_oauth`, while `litellm` and `llama_cpp` use configurable OpenAI-compatible Chat Completions endpoints. Provider switching is explicit; local history is canonical and capabilities are checked per model.
 
-### OpenAI OAuth (planned)
+### OpenAI OAuth (Linux diagnostic)
 
 Use the official [Sign in with ChatGPT open-source flow](https://developers.openai.com/siwc/token-sharing-open-source), including its self-hosted VM guidance. Persist a unique opaque host ID per installation; use the documented registration, PKCE, state and nonce validation, token exchange and consent flow. Keep access/refresh tokens in a private credential store outside the repository and agent-accessible workspace, never in prompts, logs or SQLite conversation history. Refresh securely; support logout and reauthorization. Do not copy tokens from unrelated clients or use unofficial ChatGPT endpoints.
 
@@ -33,4 +33,4 @@ LiteLLM may route to OpenRouter or other configured models; llama-server may run
 
 ### Acceptance criteria
 
-Authenticate from the VM via a trusted browser flow, list eligible models, stream a response, restart and renew credentials, log out, and explicitly switch to LiteLLM or llama-server. Mock tests must cover errors and credential isolation. No live OAuth or inference is implemented by the initial scaffold.
+First verify the Linux diagnostic with a live account: authenticate in the local browser, list eligible models, complete a stream, restart and renew credentials, and log out. Then validate the self-hosted VM flow and explicit switching to LiteLLM and llama-server without losing Genesis history. Mock tests cover errors and credential isolation but cannot establish account eligibility.

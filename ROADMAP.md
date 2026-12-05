@@ -37,13 +37,18 @@ The roadmap describes intended milestones. A checkbox should only be marked comp
 
 **Exit criteria:** booting the guest presents Genesis while preserving normal Linux access.
 
-## Phase 3 — LLM provider integration
-- [ ] Define provider configuration.
-- [ ] Define a shared streaming provider interface and normalized errors.
-- [ ] Implement official Sign in with ChatGPT OAuth for self-hosted VMs, secure credential storage, refresh and logout.
-- [ ] Discover eligible models from the authenticated account and expose a model picker (GPT-6 Luna if available).
-- [ ] Implement OpenAI Responses streaming for ChatGPT plan usage; validate completed streams and handle quota/consent errors.
-- [ ] Implement OpenAI-compatible chat client.
+## Phase 3A — First Contact: first real conversation
+- [x] Define a shared streaming provider interface, normalized errors, and cancellation.
+- [x] Add a Linux diagnostic for official Sign in with ChatGPT, private credential storage, refresh, and logout.
+- [x] Implement authenticated model discovery, a CLI picker, and completion-checked Responses streaming.
+- [ ] Confirm login, a completed response, persistence, renewal, and logout with a live account (try Luna if listed).
+
+**Exit criteria:** Genesis streams and completes a real response using the signed-in user's ChatGPT plan, without any paid API-key fallback.
+
+## Phase 3B — Three interchangeable providers
+- [ ] Finalize per-provider configuration and expose selection to the interface.
+- [ ] Validate the official OAuth transfer flow on a self-hosted VM.
+- [x] Add a shared OpenAI-compatible Chat Completions adapter in Python.
 - [ ] Connect to LiteLLM.
 - [ ] Support model aliases and streaming.
 - [ ] Handle network errors, rate limits, and unavailable models.
@@ -52,7 +57,7 @@ The roadmap describes intended milestones. A checkbox should only be marked comp
 - [ ] Test all three backends with mocked responses and separately with real credentials/endpoints; never silently fall back to billed API usage.
 - [ ] Keep credentials out of source control.
 
-**Exit criteria:** Genesis can conduct a real conversation through a configurable provider.
+**Exit criteria:** all three providers work against real endpoints, and the user can explicitly switch provider and model within one session without losing its Genesis history.
 
 ## Phase 4 — Agent harness
 - [ ] Implement the agent loop.

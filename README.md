@@ -8,7 +8,7 @@ Rather than providing a predefined desktop full of applications, Genesis explore
 
 > Start with almost nothing. Build everything together.
 
-**Project status:** early scaffold / prototype preparation. The repository currently contains a small Python TUI shell and development scripts. It does not yet install or manage Linux, execute agent tools, or connect to an LLM.
+**Project status:** early prototype. The TUI is a visual shell. The separate Linux First Contact diagnostic implements the official ChatGPT plan OAuth and streaming flow; a live account trial is pending. Genesis does not yet install or manage Linux or execute agent tools.
 
 ## Principles
 
@@ -28,20 +28,16 @@ Windows 11 / Linux host
         |
   Minimal Debian guest
         |
-  +-----+-------------------+
-  |                         |
-TTY1: Genesis TUI       SSH / Bash
-  |                         |
-  +-----------+-------------+
-              |
-       Genesis runtime
-       (future component)
-              |
-       Provider interface
-       OpenAI OAuth / LiteLLM / llama.cpp
-              |
-       Persistent memory
-          (SQLite)
+  +-----------------+-----------------+
+  |                 |                 |
+TTY1: Genesis TUI  SSH / Bash       Diagnostic CLI
+  | (planned)                         |
+  +---------------+-------------------+
+                  |
+           Genesis runtime
+                  |
+                  +-- Provider interface: OpenAI OAuth / LiteLLM / llama.cpp
+                  +-- Genesis memory: SQLite (planned)
 ```
 
 The TUI, agent runtime, and Linux system are separate layers. The first milestone is a working development VM with independent console and SSH access.
@@ -231,13 +227,29 @@ The future agent will expose three interchangeable providers through a common ru
 
 OpenAI OAuth will follow the official [open-source integration](https://developers.openai.com/siwc/token-sharing-open-source), including the self-hosted VM flow. Discover models from the authenticated account rather than hardcoding GPT-6 Luna or any other model. ChatGPT plan usage is subject to eligibility and quotas; it is not ordinary API-key billing. No automatic fallback to a paid API or another provider. See [provider architecture](docs/architecture/OVERVIEW.md#model-providers).
 
-Copy `.env.example` to `.env` when provider integration is implemented:
+See `.env.example` for the planned configuration format. Neither the TUI nor the diagnostic CLI currently reads `.env`. Never commit `.env`, API keys, tokens, or other credentials.
+
+### First Contact: ChatGPT plan diagnostic on Linux
+
+Use a terminal on the **Linux desktop where your browser runs**, not an SSH session on a different machine. No GPU is needed. This is a separate CLI; the TUI remains a visual prototype.
 
 ```bash
-cp .env.example .env
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -e '.[oauth]'
+genesis-contact login
+genesis-contact status
+genesis-contact models
+genesis-contact ask
 ```
 
-Never commit `.env`, API keys, tokens, or other credentials. The current scaffold does not read these settings yet.
+In the browser, choose your ChatGPT account and workspace, authorize **Genesis**, and consent to ChatGPT plan usage. Return to the terminal when the browser confirms the callback. If the browser does not open automatically, open the displayed authorization link **on the same desktop**. Do not copy the callback URL or credentials. If plan permission was not granted, use `genesis-contact login --consent` to explicitly request consent again. Use `genesis-contact --profile <label> login` to add a separate registration.
+
+`ask` offers a picker populated from your account, preferring a listed Luna entry if present. For scripts, use `genesis-contact ask --model '<listed-id>' --prompt 'Say hello to Genesis.'`. Each invocation starts a separate diagnostic conversation. Ctrl+C cancels the local stream. There is no API-key or provider fallback. To manage plan or credit permissions, see [ChatGPT usage settings](https://chatgpt.com/settings/usage).
+
+To check persistence, open a new terminal, reactivate `.venv`, and run `genesis-contact status` and `genesis-contact models` without signing in again. `genesis-contact renew` tests rotation when the authorization server allows it; if it is too early, retry later. Normal requests renew automatically near expiry. `genesis-contact logout` attempts revocation before clearing local tokens, and reports if remote revocation could not be confirmed. The private Linux store is `~/.config/genesis/auth/`; do not copy it into a workspace or back it up with project data.
+
+The official OAuth lifecycle and streaming are covered by simulated tests; live account eligibility, model availability, and end-to-end inference must be verified by the signed-in user. The shared Chat Completions adapter is available in Python; LiteLLM and llama-server are not yet exposed by this diagnostic or the TUI.
 
 ## Development
 
