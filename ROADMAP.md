@@ -126,7 +126,9 @@ The roadmap describes intended milestones. A checkbox should only be marked comp
 - [x] Add an inert Forge source manifest, prerequisite inventory and disposable VM recipe.
 - [x] Automate signed Debian installer verification, offline provisioning and capture of bounded cgroup measurements.
 - [x] Add an experimental lab-only Bubblewrap/seccomp launcher and fixed Python fixtures.
+- [x] Prepare descriptor-relative workspace snapshots and commit-pinned laboratory evidence.
 - [ ] Qualify the production lifecycle and dependency binding before exposing any run tool.
+- [ ] Demonstrate complete service loss and restart recovery with an independent witness; then qualify mocked integration on each target guest.
 - [ ] Implement immutable intake, independent sandbox launcher and external supervision.
 - [ ] Qualify Forge separately under an unprivileged disposable VM account; no model-driven program execution yet.
 

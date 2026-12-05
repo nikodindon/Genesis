@@ -179,6 +179,65 @@ and the PowerShell recipe above with `--sandbox-packages (Join-Path $media 'pack
 on `install` and `--sandbox` on `measure`. WHPX remains unverified. Do not reuse
 Day Zero or the daily VM. A missing or failing fixture report is not a pass.
 
+### Commit-pinned qualification
+
+Use a checkout at the exact revision under test. Select a new `$lab`; never
+reuse a previous guest merely because it has the same Debian version.
+
+```bash
+rev=$(git rev-parse HEAD)
+python3 scripts/qemu/forge-qualification.py install "$lab" "$media/$iso" \
+  --keyring "$media/debian-cd.gpg" --sandbox-packages "$media/packages" --revision "$rev" &&
+python3 scripts/qemu/forge-qualification.py measure "$lab" --sandbox --expect-revision "$rev"
+```
+
+Windows 11/WHPX, from PowerShell with Git, Python, QEMU, `gpgv` and `7z` on PATH:
+
+```powershell
+$lab = Join-Path $HOME 'Genesis-Forge-Sandbox-Experimental' # must not exist
+$media = Join-Path $HOME 'Genesis-Forge-Media'
+$iso = Join-Path $media 'debian-13.8.0-amd64-netinst.iso'
+$rev = git rev-parse HEAD
+py -3 .\scripts\qemu\forge-qualification.py install $lab $iso `
+  --keyring (Join-Path $media 'debian-cd.gpg') `
+  --sandbox-packages (Join-Path $media 'packages') --revision $rev
+if ($LASTEXITCODE -eq 0) {
+  py -3 .\scripts\qemu\forge-qualification.py measure $lab --sandbox --expect-revision $rev
+}
+```
+
+The host validates its installer scripts against the selected commit and ships
+fixture files from Git blobs, not working-tree copies. The guest verifies the
+installed copies before dispatching the fixtures. The report identifies the
+revision, ISO hash, package hashes, installed-file hashes, package versions and
+runtime fingerprint. `--expect-profile` rejects a different or unstable
+fingerprint. Compare only measurements for the same reviewed profile; neither
+the fingerprint nor a report proves that an untrusted guest is honest, pins
+mount handles during execution, or grants permission to run on another machine.
+
+### Source collection and remaining gates
+
+`genesis.forge.intake.collect` is a read-only helper for an already-approved
+Workshop workspace. It checks the original device/inode, uses descriptor-relative
+opens without following symlinks, inspects the final inode with `O_PATH` before
+opening it for I/O, and verifies owner, device, file type and link count. It
+rechecks the paths and byte contents after collecting the bounded explicit file
+set. The resulting immutable mapping is what a future approval should display and
+pass to the runner; later workspace edits cannot change it. This is not a
+transactional multi-file filesystem snapshot. A privileged mount change, a
+same-device bind mount, or coordinated writers outside the application aren't
+fully contained. The tests exercise synthetic paths and controlled concurrent
+changes, not live model execution or an approval UI.
+
+The task probe intentionally lowers the normal eight-task leaf to one task and
+requires a kernel denial at sandbox startup, no payload output and confirmed
+cleanup. It does not loosen seccomp to create descendants, and it is not a test
+of saturation precisely at eight. Loss of the whole service and recovery after
+restart still need independent evidence (including an unrelated surviving process
+and no successful receipt). `KillMode=control-group` is the systemd default for
+the lab service; it is not an experimental result. Do not proceed to simulated
+integration or Hello Forge based on a worker-crash result alone.
+
 ### Architecture and scope
 
 `src/genesis/forge/sandbox.py` refuses to launch outside the expected

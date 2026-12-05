@@ -2,6 +2,10 @@
 
 All notable changes to Genesis will be documented here.
 
+## The Forge reproducibility gates
+
+- Add commit-pinned fixture transfer and guest hash checks, runtime fingerprints and a strict task-limit startup probe. Prepare bounded, immutable, descriptor-relative workspace snapshots. None of these changes connects execution to Genesis.
+
 ## The Forge sandbox lab
 
 - Add a lab-only CPython launcher with exact-byte staging, a cgroup startup gate, Bubblewrap, seccomp and bounded local results. Extend the Debian lab with pinned package transfer and synthetic probes. No Genesis or provider execution tools are enabled.

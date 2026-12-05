@@ -95,8 +95,11 @@ inventory. The experimental launcher is used only by the disposable lab's
 dedicated systemd service with fixed synthetic inputs. It stages the manifest's
 bytes, gates launch on verified cgroup membership, and enters Bubblewrap with
 read-only mounts and a seccomp allowlist. It is not called by Genesis or its
-providers. Workspace intake, authorization, a local run journal, and separate
-disclosure approval are not implemented. See [the lab guide](../development/THE_FORGE.md);
+providers. The separate read-only intake helper reuses Workshop's workspace
+identity checks and freezes explicit source bytes; it is not wired into the
+runner or an approval flow. Lab fingerprints identify transferred files and the
+measured runtime, but are not execution authorization. A local run journal and
+separate disclosure approval are not implemented. See [the lab guide](../development/THE_FORGE.md);
 the existing reader/writer is not an execution sandbox.
 
 ## Future console-first and portable architecture
