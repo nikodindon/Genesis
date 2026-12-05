@@ -10,15 +10,10 @@ from pathlib import Path
 
 import httpx
 
+from genesis.presentation import terminal_text as _terminal
 from genesis.providers.base import ErrorKind, ModelInfo, ProviderError
 from genesis.providers.openai_oauth import OpenAIOAuth
 from genesis.runtime import Runtime
-
-_CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]")
-
-
-def _terminal(text: str) -> str:
-    return _CONTROL.sub("", text)
 
 
 def _open_browser(url: str) -> None:

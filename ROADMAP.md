@@ -28,12 +28,13 @@ The roadmap describes intended milestones. A checkbox should only be marked comp
 
 ## Phase 2 — Genesis TUI
 - [ ] Establish visual identity and layout.
-- [ ] Build the Textual conversation interface.
-- [ ] Add system/provider status panels.
-- [ ] Add input handling and streaming-ready message display.
+- [x] Build the Textual conversation interface.
+- [x] Add system/provider status panels.
+- [x] Add streaming display, cancellation, and in-memory conversation history (Awakening).
+- [x] Add model/provider pickers and persist their explicit selections independently of history.
 - [ ] Configure Genesis to launch on TTY1.
 - [ ] Keep TTY2 and other consoles available for normal logins.
-- [ ] Support exiting to Bash and manually relaunching Genesis.
+- [x] Support exiting to the launching shell and manually relaunching Genesis.
 
 **Exit criteria:** booting the guest presents Genesis while preserving normal Linux access.
 
@@ -41,19 +42,21 @@ The roadmap describes intended milestones. A checkbox should only be marked comp
 - [x] Define a shared streaming provider interface, normalized errors, and cancellation.
 - [x] Add a Linux diagnostic for official Sign in with ChatGPT, private credential storage, refresh, and logout.
 - [x] Implement authenticated model discovery, a CLI picker, and completion-checked Responses streaming.
-- [ ] Confirm login, a completed response, persistence, renewal, and logout with a live account (try Luna if listed).
+- [x] Confirm live login, consent, catalog, credential reuse, and completed responses (GPT-6 Luna and GPT-6.2 Sol, December 5, 2026).
+- [ ] Verify effective renewal and revocation against the live service.
 
 **Exit criteria:** Genesis streams and completes a real response using the signed-in user's ChatGPT plan, without any paid API-key fallback.
 
 ## Phase 3B — Three interchangeable providers
-- [ ] Finalize per-provider configuration and expose selection to the interface.
+- [x] Add per-provider environment configuration and expose selection to the TUI.
 - [ ] Validate the official OAuth transfer flow on a self-hosted VM.
 - [x] Add a shared OpenAI-compatible Chat Completions adapter in Python.
 - [ ] Connect to LiteLLM.
 - [ ] Support model aliases and streaming.
 - [ ] Handle network errors, rate limits, and unavailable models.
 - [ ] Add direct llama-server compatibility for local and LAN endpoints.
-- [ ] Add explicit provider switching without losing local conversation history.
+- [x] Add explicit provider switching without losing local conversation history (tested with fake providers).
+- [ ] Verify the full TUI flow on a real Linux console and both LAN endpoints.
 - [ ] Test all three backends with mocked responses and separately with real credentials/endpoints; never silently fall back to billed API usage.
 - [ ] Keep credentials out of source control.
 

@@ -21,16 +21,18 @@ The model proposes actions. A deterministic policy layer validates them. A restr
 
 The runtime owns a provider-neutral message/event interface (streamed text, tool requests/results, completion and errors). The TUI chooses a provider and model; it does not handle credentials. Initial priority is `openai_oauth`, while `litellm` and `llama_cpp` use configurable OpenAI-compatible Chat Completions endpoints. Provider switching is explicit; local history is canonical and capabilities are checked per model.
 
-### OpenAI OAuth (Linux diagnostic)
+### OpenAI OAuth (Linux TUI and diagnostic)
 
 Use the official [Sign in with ChatGPT open-source flow](https://developers.openai.com/siwc/token-sharing-open-source), including its self-hosted VM guidance. Persist a unique opaque host ID per installation; use the documented registration, PKCE, state and nonce validation, token exchange and consent flow. Keep access/refresh tokens in a private credential store outside the repository and agent-accessible workspace, never in prompts, logs or SQLite conversation history. Refresh securely; support logout and reauthorization. Do not copy tokens from unrelated clients or use unofficial ChatGPT endpoints.
 
 Discover account-specific models from the official model catalog; Luna is a preference, not a hardcoded identifier. Send eligible requests only to `https://api.openai.com/v1/responses`, with streaming enabled and server storage disabled. Replay necessary local context, require a completion event and translate provider-specific tool events into the runtime contract. Observe documented preview limitations and distinguish missing consent, expired credentials, quota exhaustion and unsupported models. No silent fallback or API-key billing.
 
-### LAN providers (planned)
+### LAN providers
 
 LiteLLM may route to OpenRouter or other configured models; llama-server may run on the guest or another machine. Use configurable base URLs, model aliases and optional credentials. Guest loopback is not the host or LAN server. Verify network reachability, prefer HTTPS or a trusted private network, and do not forward OpenAI OAuth tokens to these providers.
 
 ### Acceptance criteria
 
-First verify the Linux diagnostic with a live account: authenticate in the local browser, list eligible models, complete a stream, restart and renew credentials, and log out. Then validate the self-hosted VM flow and explicit switching to LiteLLM and llama-server without losing Genesis history. Mock tests cover errors and credential isolation but cannot establish account eligibility.
+First Contact verified live login, model discovery, credential reuse, and completed streams on December 5, 2026. Effective live token rotation and revocation are still to be checked. Awakening exposes the providers in the TUI and asks for confirmation before reusing existing session history with a different provider. Explicit selections are stored separately from credentials; conversation history stays in RAM.
+
+Remaining live checks: the self-hosted VM flow, the TUI on a Linux console, and explicit switching to LiteLLM or llama-server without losing Genesis history. Simulated tests cover switching, stream errors, and credential isolation.

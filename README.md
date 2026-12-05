@@ -8,7 +8,7 @@ Rather than providing a predefined desktop full of applications, Genesis explore
 
 > Start with almost nothing. Build everything together.
 
-**Project status:** early prototype. The TUI is a visual shell. The separate Linux First Contact diagnostic implements the official ChatGPT plan OAuth and streaming flow; a live account trial is pending. Genesis does not yet install or manage Linux or execute agent tools.
+**Project status — Awakening:** the TUI supports conversations, streaming, and model/provider selection. First Contact's separate Linux diagnostic has completed real ChatGPT plan requests. Token rotation, live LAN validation, and VM startup integration remain pending. Genesis does not manage Linux or execute agent tools.
 
 ## Principles
 
@@ -67,7 +67,7 @@ The TUI, agent runtime, and Linux system are separate layers. The first mileston
 └── README.md
 ```
 
-## Quick start: run the current TUI prototype
+## Quick start: Genesis Awakening
 
 Requirements: Python 3.11 or newer.
 
@@ -77,7 +77,7 @@ Requirements: Python 3.11 or newer.
 py -3.11 -m venv .venv
 .\.venv\Scripts\Activate.ps1
 python -m pip install --upgrade pip
-pip install -e ".[dev]"
+python -m pip install -e .
 python -m genesis
 ```
 
@@ -87,11 +87,23 @@ python -m genesis
 python3 -m venv .venv
 source .venv/bin/activate
 python -m pip install --upgrade pip
-pip install -e ".[dev]"
+python -m pip install -e '.[oauth]'
 python -m genesis
 ```
 
-The current interface is deliberately a shell prototype. It demonstrates the visual entry point and input loop; the agent runtime and LLM integration are not implemented yet.
+On Linux, Genesis reuses the default credentials from `genesis-contact`. If you are not signed in, enter `/login` with a browser available on the same machine, or use `genesis-contact login` beforehand. A browser is not needed to chat after sign-in. On Windows, use configured LAN providers; the OAuth credential store currently requires Linux.
+
+| Command | Action |
+|---|---|
+| `/help` | Show available commands |
+| `/login` / `/logout` | Authorize or disconnect the ChatGPT profile |
+| `/models` or **F2** | Refresh the active catalog and pick a model |
+| `/providers` or **F3** | Pick a provider; confirm before carrying history to another provider |
+| `/status` | Show current connection, model, and runtime state |
+| `/new` | Start a new conversation, with confirmation if needed |
+| `/exit` | Return to your shell |
+
+**Ctrl+C** cancels the active operation or exits when idle. Incomplete responses are visibly marked and excluded from subsequent conversation context. The panel shows time to first displayed text and total duration; it does not estimate token throughput. Conversations are kept only in memory. Explicit provider/model choices are saved in `~/.local/state/genesis/selection.json` (or under `$XDG_STATE_HOME`).
 
 ## QEMU development VM
 
@@ -217,7 +229,7 @@ Long-running daemons should eventually be managed by `systemd`, not kept alive o
 
 ## Configuration and LLM providers
 
-The future agent will expose three interchangeable providers through a common runtime interface:
+The TUI exposes three providers through the same runtime interface:
 
 | Provider | Transport | Authentication |
 | --- | --- | --- |
@@ -227,11 +239,19 @@ The future agent will expose three interchangeable providers through a common ru
 
 OpenAI OAuth will follow the official [open-source integration](https://developers.openai.com/siwc/token-sharing-open-source), including the self-hosted VM flow. Discover models from the authenticated account rather than hardcoding GPT-6 Luna or any other model. ChatGPT plan usage is subject to eligibility and quotas; it is not ordinary API-key billing. No automatic fallback to a paid API or another provider. See [provider architecture](docs/architecture/OVERVIEW.md#model-providers).
 
-See `.env.example` for the planned configuration format. Neither the TUI nor the diagnostic CLI currently reads `.env`. Never commit `.env`, API keys, tokens, or other credentials.
+Set these variables in the TUI's environment (see `.env.example`; loading is not automatic):
+
+| Provider | Settings |
+|---|---|
+| `openai_oauth` | `GENESIS_OPENAI_PROFILE` (default: `default`), `GENESIS_OPENAI_MODEL` (optional) |
+| `litellm` | `GENESIS_LITELLM_BASE_URL`, `GENESIS_LITELLM_MODEL`, `GENESIS_LITELLM_API_KEY` (if required) |
+| `llama_cpp` | `GENESIS_LLAMA_CPP_BASE_URL`, `GENESIS_LLAMA_CPP_MODEL`, `GENESIS_LLAMA_CPP_API_KEY` (if required) |
+
+Use the API base URL reachable from Genesis (typically ending in `/v1`), not `/chat/completions`. `GENESIS_PROVIDER` optionally overrides the saved provider at launch; leave it unset to resume the last choice. An explicitly saved model takes precedence over the configured default for that provider. If neither is set, ChatGPT prefers `gpt-6-luna` **only if returned by its catalog**. There is no automatic provider fallback. Prefer HTTPS or a trusted private network and never commit keys or place OAuth tokens in the environment file.
 
 ### First Contact: ChatGPT plan diagnostic on Linux
 
-Use a terminal on the **Linux desktop where your browser runs**, not an SSH session on a different machine. No GPU is needed. This is a separate CLI; the TUI remains a visual prototype.
+Use a terminal on the **Linux desktop where your browser runs**, not an SSH session on a different machine. No GPU is needed. The CLI remains independently usable for diagnosis.
 
 ```bash
 python3 -m venv .venv
@@ -249,7 +269,7 @@ In the browser, choose your ChatGPT account and workspace, authorize **Genesis**
 
 To check persistence, open a new terminal, reactivate `.venv`, and run `genesis-contact status` and `genesis-contact models` without signing in again. `genesis-contact renew` tests rotation when the authorization server allows it; if it is too early, retry later. Normal requests renew automatically near expiry. `genesis-contact logout` attempts revocation before clearing local tokens, and reports if remote revocation could not be confirmed. The private Linux store is `~/.config/genesis/auth/`; do not copy it into a workspace or back it up with project data.
 
-The official OAuth lifecycle and streaming are covered by simulated tests; live account eligibility, model availability, and end-to-end inference must be verified by the signed-in user. The shared Chat Completions adapter is available in Python; LiteLLM and llama-server are not yet exposed by this diagnostic or the TUI.
+On December 5, 2026, the initial Linux trial verified login, consent, catalog discovery, credential reuse, and real completed responses from GPT-6 Luna and GPT-6.2 Sol. Effective token rotation has not been verified against the live service. The diagnostic remains focused on OpenAI OAuth; select LAN providers in the TUI.
 
 ## Development
 
