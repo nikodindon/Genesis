@@ -124,6 +124,7 @@ The roadmap describes intended milestones. A checkbox should only be marked comp
 - [x] Add deterministic repeat blocking and automated Workshop concurrency coverage.
 - [x] Owner verified restored transcript, colored diffs and ASCII approvals in native QEMU.
 - [x] Add an inert Forge source manifest, prerequisite inventory and disposable VM recipe.
+- [x] Automate signed Debian installer verification, offline provisioning and capture of bounded cgroup measurements.
 - [ ] Implement immutable intake, independent sandbox launcher and external supervision.
 - [ ] Qualify Forge separately under an unprivileged disposable VM account; no model-driven program execution yet.
 

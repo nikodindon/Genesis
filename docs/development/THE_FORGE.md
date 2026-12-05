@@ -5,6 +5,95 @@ reports unavailability. There is no runner, enable switch, execution approval,
 `/runs` journal or model tool for execution. `run_command` remains disabled.
 Observer and Workshop are unchanged; there is no new SQLite migration.
 
+## Automated Debian cgroup lab
+
+`scripts/qemu/forge-qualification.py` automates a Debian 13 amd64 netinst on a
+**new disk in a new directory**. It checks the signed media manifest and ISO hash,
+extracts the installer kernel/initrd, and appends a small, fixed installer payload.
+Both installation and measurement use `-nic none`, with no shared folders or SSH
+forwards. Provisioning only transfers the repository's preseed, probe and service
+through the initramfs; Python comes from the signed Debian media. The guest has no
+login credentials, daily data, or mounted checkout. This lab is for measurements,
+not an interactive Genesis installation.
+
+Operator steps: make KVM (or WHPX) and QEMU available, install Python 3.11+, `7z`
+and `gpgv` through the operator's usual tooling if missing, select an official ISO
+and review/pin Debian's CD signing key from <https://www.debian.org/CD/verify>.
+Media acquisition uses network **on the host**; the guest never needs it. For the
+recorded 13.8 run, from the checkout on Linux:
+
+```bash
+media="$HOME/Genesis-Forge-Media"  # use a new directory outside the checkout
+mkdir -m 700 "$media" "$media/key-home"
+base=https://cdimage.debian.org/debian-cd/current/amd64/iso-cd
+iso=debian-13.8.0-amd64-netinst.iso   # choose the version listed in signed SHA512SUMS
+for name in SHA512SUMS SHA512SUMS.sign "$iso"; do
+  curl --fail --location --output "$media/$name" "$base/$name" || exit 1
+done
+curl --fail --location --output "$media/debian-cd.asc" \
+  https://www.debian.org/CD/key-DA87E80D6294BE9B.txt
+gpg --homedir "$media/key-home" --batch --import "$media/debian-cd.asc"
+gpg --homedir "$media/key-home" --batch --export DF9B9C49EAA9298432589D76DA87E80D6294BE9B \
+  > "$media/debian-cd.gpg"
+lab="$HOME/Genesis-Forge-Qualification"
+python3 scripts/qemu/forge-qualification.py install "$lab" "$media/$iso" \
+  --keyring "$media/debian-cd.gpg"
+python3 scripts/qemu/forge-qualification.py measure "$lab"
+```
+
+Use official archive URLs rather than `current` for older point releases. Review
+key changes independently; the launcher refuses signatures other than its pinned
+signer. On Windows, prepare the same ISO, adjacent `SHA512SUMS` and
+`SHA512SUMS.sign`, and exported `.gpg` keyring. With `7z.exe`, `gpgv.exe`, QEMU and
+Python on PATH, run from PowerShell (WHPX is selected automatically):
+
+```powershell
+$lab = Join-Path $HOME 'Genesis-Forge-Qualification'
+$media = Join-Path $HOME 'Genesis-Forge-Media'
+$iso = Join-Path $media 'debian-13.8.0-amd64-netinst.iso'
+$key = Join-Path $media 'debian-cd.gpg'
+py -3 .\scripts\qemu\forge-qualification.py install $lab $iso --keyring $key
+if ($LASTEXITCODE -eq 0) { py -3 .\scripts\qemu\forge-qualification.py measure $lab }
+```
+
+The host waits for a complete JSON serial report, requests ACPI shutdown, and
+returns nonzero if any check fails. Installer exit alone is not evidence; inspect
+`installer.log` on failure and use a **new** lab directory for another install.
+Do not substitute another disk. The unattended lab intentionally locks login;
+changes to packages or the service require a new provisioned lab. For a future
+Genesis integration lab, use a separate fresh guest: build/review a synthetic
+source bundle and locked wheelhouse for the guest architecture/Python, attach
+them as read-only media and use `pip --no-index --find-links` in a guest venv.
+That full application transfer is not implemented by this lab installer.
+
+For future sandbox tests, provision Bubblewrap from verified Debian packages
+and pin the interpreter and seccomp policy separately. The netinst medium used
+here does not include Bubblewrap. Do not mount the laptop's binaries or switch
+to a broader bind mount as a workaround. Keep the offline lab separate from the
+Windows Genesis VM; results are specific to the measured service and guest.
+
+### What the cgroup campaign exercises
+
+Debian systemd provisions a named, dedicated service with
+`Delegate=cpu memory pids`; the probe runs as the non-login `forge-lab` user with
+`NoNewPrivileges=yes`, not as root. The probe refuses to run outside that exact
+service or outside a VM. The service has outer CPU, memory, process and time
+guards. Each fixed fixture is released only after the supervisor moves it into a
+new leaf and reads back the configured limits. The CPU fixture checks throttling
+and reads cumulative usage; the memory fixture checks OOM-kill accounting; the
+task fixture checks thread denial; the termination fixture verifies that the leaf
+with a parent and child becomes unpopulated, while a sibling is not killed.
+
+On a guest where the controllers are not delegated, inspect the service and its
+parent slice with `systemctl show` and inspect `cgroup.controllers` and
+`cgroup.subtree_control`. A guest administrator can explicitly install the narrow
+service from `scripts/qemu/forge-cgroup-probe.service` for this lab, using a
+dedicated non-login account. Do not chmod the cgroup mount, modify an unrelated
+slice, or grant Genesis root. A pass in this system service does not establish
+availability in a desktop user session or on Windows/WHPX. It also does not test
+Bubblewrap, seccomp, local network isolation, source races or crash recovery of a
+future runner. An offline VM alone is not evidence of inner network isolation.
+
 ## What ships
 
 - `genesis.forge.plan` defines a versioned manifest over already collected source

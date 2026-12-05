@@ -2,6 +2,10 @@
 
 All notable changes to Genesis will be documented here.
 
+## The Forge cgroup lab
+
+- Add offline Debian netinst automation with signed media verification and a dedicated non-root systemd probe for CPU, memory, task limits and subtree termination. Keep the model runner and Forge activation unavailable.
+
 ## The Forge foundation (disabled)
 
 - Add a bounded manifest for exact Python source bytes and explicit dependencies, a read-only prerequisite diagnostic, and a fresh offline QEMU lab launcher.
