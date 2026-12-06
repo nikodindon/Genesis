@@ -321,7 +321,12 @@ The local preview helper now separates the displayed digest from an in-memory
 one-shot approval tied to that preview instance. A dispatch attempt consumes it
 before entering the runner, including on failure. This does not create an
 approval UI or authorize a provider. The `4b5b49f` measurement predates this
-change.
+change. A [third fresh install](evidence/forge-activation-9d37879-fresh-kvm.json)
+at `9d37879` passed with the single-use dispatch path. The restarted service
+again used the approved frozen dependency, finishing in 1,100 ms with
+578,685 µs of CPU. The qualification CPU cutoff was observed at 362,811 µs
+(12,811 µs overshoot). Replay rejection after dispatch and after failed launch
+is covered by local unit tests.
 
 ### Architecture and scope
 
