@@ -405,6 +405,8 @@ witness survived and the leaf and its staging directory disappeared. The first
 request had no confirmed response. After systemd restarted the supervisor, the
 same durable run ID returned `uncertain`, and attempting that ID again returned
 `already_consumed`. The subsequent link fixture could complete a fresh run.
+In link mode this crash case replaces the independent eight-task saturation
+case; run `--service-loss` without `--link-runtime` to reproduce saturation.
 
 Migration 8 adds the local `forge_runs` table. The Genesis store records the
 proposal, the approved preview and launch intent before a request is sent. A
@@ -422,13 +424,39 @@ absent. They do not prove an application approval or continuation workflow.
 Textual tests check that journal details render literally and do not enter
 restored context at 80×25 and 160×45 under the two TERM settings.
 
+The [second fresh-disk report](evidence/forge-journal-2973a01-fresh-kvm.json) at
+`2973a01` exercises the Genesis store and the real Unix client and sandbox:
+the frozen Hello source printed the expected line (42 ms), the initial unit
+test failed with `40 != 42` (66 ms), and the fixed source passed (81 ms).
+The fixture intentionally withheld the passing receipt from the local journal,
+reopened the store, observed `uncertain`, and then recovered the success by
+lookup without rerunning it. A duplicate request was rejected and the journal
+contained three recorded executions. This is a fixed fixture with direct local
+file edits and approvals; it does not exercise Workshop, provider-driven tool
+calls, approval windows, or the agentic First Correction scenario.
+
 ### Windows/WHPX bridge fixture
 
-Use the [PowerShell activation-gate recipe](#activation-gate-lab), a new disk,
-and the reviewed local runtime fingerprint. Add
-`--link-runtime $runtime` to `install` and
-`--link --expect-profile $runtime` to `measure`. WHPX and the application
-campaign are not qualified. The journal fixture does not install Textual,
+Use the [verified media and packages](#sandbox-fixture-campaign) and set
+`$runtime` to the reviewed runtime hash from the target lab. From the checkout
+with Python, Git, QEMU/WHPX, `7z` and `gpgv` on PATH:
+
+```powershell
+$rev = git rev-parse HEAD
+$lab = Join-Path $HOME 'Genesis-Forge-Bridge-Lab' # must not exist
+$media = Join-Path $HOME 'Genesis-Forge-Media'
+$iso = Join-Path $media 'debian-13.8.0-amd64-netinst.iso'
+py -3 .\scripts\qemu\forge-qualification.py install $lab $iso `
+  --keyring (Join-Path $media 'debian-cd.gpg') `
+  --sandbox-packages (Join-Path $media 'packages') --revision $rev `
+  --service-loss --link-runtime $runtime
+if ($LASTEXITCODE -eq 0) {
+  py -3 .\scripts\qemu\forge-qualification.py measure $lab `
+    --sandbox --service-loss --link --expect-revision $rev --expect-profile $runtime
+}
+```
+
+WHPX and the application campaign are not qualified. The journal fixture does not install Textual,
 providers, an OAuth profile or a daily store. Do not start the Luna/Sol recipe
 until the actual application can activate locally and both approval windows,
 provider exchanges and restart behavior have passed in the target guest.
