@@ -15,6 +15,7 @@ from genesis.preferences import Preferences
 from genesis.providers.base import ToolCall
 from genesis.providers.setup import Providers
 from genesis.tools.agent import Agent
+from genesis.tools.executor import Executor
 from genesis.tools.policy import Policy
 
 
@@ -168,6 +169,31 @@ def test_forge_tool_definitions_require_active_builder_and_validate_dependencies
     ):
         with pytest.raises(ValueError):
             args.validate(invalid)
+
+
+def test_agent_bounds_forge_attempts_and_rejects_reordered_duplicate():
+    async def run():
+        seen = []
+
+        async def execute(name, args, budget):
+            seen.append((name, args, budget))
+            return {"status": "denied"}
+
+        agent = Agent(
+            Policy(workspace=True, builder=True, forge=True), Executor(), execution=execute
+        )
+        proposals = (
+            ToolCall("1", "run_tests", '{"path":"test.py","dependencies":["a.py","b.py"]}'),
+            ToolCall("2", "run_tests", '{"path":"test.py","dependencies":["b.py","a.py"]}'),
+            ToolCall("3", "check_python", '{"path":"test.py","dependencies":[]}'),
+            ToolCall("4", "run_python", '{"path":"test.py","dependencies":[]}'),
+        )
+        advertised = {definition["name"] for definition in agent.policy.definitions()}
+        results = [await agent.handle(call, advertised, 1024) for call in proposals]
+        assert [item.status for item in results] == ["denied", "duplicate", "denied", "limit"]
+        assert len(seen) == 2 and all(item.arguments == {} for item in results)
+
+    asyncio.run(run())
 
 
 @pytest.fixture

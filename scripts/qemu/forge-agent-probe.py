@@ -74,7 +74,9 @@ def python(name, path, *deps):
     return name, {"path": path, "dependencies": list(deps)}
 
 
-async def scenario(client, root, *, oauth, size, term, share, deny=False, correction=False):
+async def scenario(
+    client, root, *, oauth, size, term, share, deny=False, correction=False, cancel_run=False
+):
     os.environ["TERM"] = term
     root.mkdir(mode=0o700)
     work = root / "work"
@@ -97,12 +99,18 @@ async def scenario(client, root, *, oauth, size, term, share, deny=False, correc
             [],
         ]
     else:
+        body = (
+            "import time\nprint('private cancellation fixture', flush=True)\ntime.sleep(10)\n"
+            if cancel_run
+            else "print('Hello, Genesis Forge!')\n"
+        )
         rounds = [
-            [write("hello_forge.py", "print('Hello, Genesis Forge!')\n")],
+            [write("hello_forge.py", body)],
             [python("run_python", "hello_forge.py")],
-            [],
         ]
-    private = not share and not deny
+        if not cancel_run:
+            rounds.append([])
+    private = not share and not deny and not cancel_run
     expected_posts = len(rounds)
     if private:
         rounds.append([])
@@ -129,6 +137,7 @@ async def scenario(client, root, *, oauth, size, term, share, deny=False, correc
         providers = Providers({"openai_oauth": ProviderEntry("Mock", adapter)})
         app = GenesisApp(providers, prefs, store=store, workshop=workshop, forge_client=client)
         prompts = []
+        cancelled_receipt = None
 
         def visible():
             return "\n".join(s.text for s in app.screen._compositor.render_strips())
@@ -160,6 +169,7 @@ async def scenario(client, root, *, oauth, size, term, share, deny=False, correc
             assert "CONVERSATION | Forge" in visible()
 
             async def turn(number, target):
+                cancelled = False
                 await submit(f"Synthetic fixture turn {number}")
                 async with asyncio.timeout(13):
                     while app.operation or len(wire) < target or isinstance(app.screen, Picker):
@@ -174,10 +184,21 @@ async def scenario(client, root, *, oauth, size, term, share, deny=False, correc
                                 prompts.append(title)
                                 allowed = not deny if title == "FORGE EXECUTION APPROVAL" else share
                             await pilot.press(*(["down", "enter"] if allowed else ["enter"]))
+                        if (
+                            cancel_run
+                            and not cancelled
+                            and any(row["status"] == "launched" for row in store.runs())
+                        ):
+                            await pilot.pause(0.65)
+                            await pilot.press("ctrl+c")
+                            cancelled = True
                         await pilot.pause(0.01)
-                assert app.runtime.history[-1].text == "Fixture complete."
+                if cancel_run:
+                    assert cancelled and not app.runtime.history
+                else:
+                    assert app.runtime.history[-1].text == "Fixture complete."
 
-            await turn(1, 4 if correction else 3)
+            await turn(1, 4 if correction else 2 if cancel_run else 3)
             if correction:
                 await turn(2, 6)
             await submit("/runs")
@@ -202,6 +223,11 @@ async def scenario(client, root, *, oauth, size, term, share, deny=False, correc
                 await pilot.pause(0.05)
             assert "Manifest:" in visible(), visible()
             await pilot.press("ctrl+end")
+            if cancel_run:
+                cancelled_receipt = json.loads(store.runs(run_id=rows[0]["id"])[0]["result"])
+                assert cancelled_receipt["status"] == "cancelled"
+                assert cancelled_receipt["stdout"] == "private cancellation fixture\n"
+                assert cancelled_receipt["cleanup"] == "cgroup_removed"
             await submit("/forge off")
             await until(lambda: not app.policy.forge and app.policy.builder)
             await submit("/exit")
@@ -234,11 +260,13 @@ async def scenario(client, root, *, oauth, size, term, share, deny=False, correc
         if "output_shared" in item or "cleanup" in item.get("untrusted_data", {})
     ]
     assert prompts.count("FORGE EXECUTION APPROVAL") == count
-    assert prompts.count("FORGE OUTPUT SHARING") == (0 if deny else count)
+    assert prompts.count("FORGE OUTPUT SHARING") == (0 if deny or cancel_run else count)
     if correction:
         assert any("40 != 42" in item["untrusted_data"]["stderr"] for item in executions)
         assert executions[-1]["status"] == "success"
         assert (work / "value.py").read_text() == "def answer(): return 42\n"
+    elif cancel_run:
+        assert not executions and "private cancellation fixture" not in json.dumps(wire)
     elif deny:
         assert rows[0]["status"] == "denied" and not executions
     else:
@@ -259,18 +287,20 @@ async def scenario(client, root, *, oauth, size, term, share, deny=False, correc
         "execution_outputs": executions,
         "posts": len(wire),
         "http_bodies": wire,
+        **({"cancelled_receipt": cancelled_receipt} if cancelled_receipt else {}),
     }
 
 
 def campaign(client, root: Path):
     async def run():
         result = {}
-        for label, oauth, term, size, share, deny, correction in (
-            ("responses_hello", True, "linux", (80, 25), True, False, False),
-            ("chat_hello", False, "xterm-256color", (160, 45), True, False, False),
-            ("chat_private", False, "linux", (160, 45), False, False, False),
-            ("responses_denial", True, "xterm-256color", (80, 25), False, True, False),
-            ("chat_correction", False, "linux", (80, 25), True, False, True),
+        for label, oauth, term, size, share, options in (
+            ("responses_hello", True, "linux", (80, 25), True, {}),
+            ("chat_hello", False, "xterm-256color", (160, 45), True, {}),
+            ("chat_private", False, "linux", (160, 45), False, {}),
+            ("responses_denial", True, "xterm-256color", (80, 25), False, {"deny": True}),
+            ("chat_correction", False, "linux", (80, 25), True, {"correction": True}),
+            ("chat_cancellation", False, "xterm-256color", (80, 25), False, {"cancel_run": True}),
         ):
             result[label] = await scenario(
                 client,
@@ -279,8 +309,7 @@ def campaign(client, root: Path):
                 size=size,
                 term=term,
                 share=share,
-                deny=deny,
-                correction=correction,
+                **options,
             )
         return {"pass": True, **result}
 
