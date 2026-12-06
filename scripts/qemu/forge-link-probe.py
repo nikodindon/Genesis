@@ -144,10 +144,11 @@ def campaign(runtime):
             root / "forge.sock", Path("/var/lib/forge-cgroup-probe/link.sqlite3"), runtime
         )
         try:
-            with tempfile.TemporaryFile() as output:
+            with tempfile.TemporaryFile() as output, tempfile.TemporaryFile() as errors:
                 child = subprocess.Popen(
                     [sys.executable, "-I", "-B", __file__, str(supervisor.path), runtime],
                     stdout=output,
+                    stderr=errors,
                     env={},
                     close_fds=True,
                 )
@@ -158,7 +159,11 @@ def campaign(runtime):
                         child.kill()
                     child.wait(timeout=2)
                 if child.returncode:
-                    raise RuntimeError(f"Forge client fixture exited {child.returncode}")
+                    errors.seek(max(0, errors.tell() - 3000))
+                    diagnostic = errors.read(3000).decode("utf-8", "replace")
+                    raise RuntimeError(
+                        f"Forge client fixture exited {child.returncode}: {diagnostic}"
+                    )
                 output.seek(0)
                 return {"pass": True, **json.load(output)}
         finally:

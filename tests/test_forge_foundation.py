@@ -147,6 +147,29 @@ def test_reachable_lab_diagnostic_does_not_activate_forge(tmp_path):
     asyncio.run(run())
 
 
+def test_forge_tool_definitions_require_active_builder_and_validate_dependencies():
+    from genesis.tools.registry import FORGE, SPECS
+
+    for policy in (Policy(), Policy(workspace=True, builder=True), Policy(forge=True)):
+        names = {definition["name"] for definition in policy.definitions()}
+        assert not names & FORGE
+    active = Policy(workspace=True, builder=True, forge=True)
+    names = {definition["name"] for definition in active.definitions()}
+    assert FORGE <= names and "run_command" not in names and "write_file" in names
+    assert not {definition["name"] for definition in active.definitions(coarse_only=True)} & FORGE
+    args = SPECS["run_tests"]
+    assert args.validate('{"path":"test.py","dependencies":["value.py"]}')["dependencies"] == [
+        "value.py"
+    ]
+    for invalid in (
+        '{"path":"test.py","dependencies":["../value.py"]}',
+        '{"path":"test.py","dependencies":"value.py"}',
+        '{"path":"test.py","dependencies":[],"shell":"python"}',
+    ):
+        with pytest.raises(ValueError):
+            args.validate(invalid)
+
+
 @pytest.fixture
 def launcher():
     file = Path(__file__).parents[1] / "scripts/qemu/forge-lab.py"

@@ -95,6 +95,10 @@ async def scenario(client, root, *, oauth, size, term, share, deny=False, correc
             [python("run_tests", "test_value.py", "value.py")],
             [],
         ]
+    private = not share and not deny
+    expected_posts = len(rounds)
+    if private:
+        rounds.append([])
     else:
         rounds = [
             [write("hello_forge.py", "print('Hello, Genesis Forge!')\n")],
@@ -183,10 +187,21 @@ async def scenario(client, root, *, oauth, size, term, share, deny=False, correc
         )
         async with restored.run_test(size=size) as pilot:
             async with asyncio.timeout(5):
-                while restored.operation:
+                while restored.operation or restored.model is None:
                     await pilot.pause(0.02)
             assert not restored.policy.forge and not restored.policy.builder
-            assert len(restored.store.runs()) == count and len(wire) == len(rounds)
+            assert len(restored.store.runs()) == count and len(wire) == expected_posts
+            if private:
+                restored.query_one(Input).value = "Continue this synthetic conversation."
+                await pilot.press("enter")
+                async with asyncio.timeout(5):
+                    while not isinstance(restored.screen, Picker):
+                        await pilot.pause(0.02)
+                    await pilot.press("down", "enter")
+                    while len(wire) != len(rounds) or restored.operation:
+                        await pilot.pause(0.02)
+                assert "Hello, Genesis Forge!" not in json.dumps(wire)
+                assert len(restored.store.runs()) == count
 
     results = [item for post in wire for item in outcomes(post, oauth)]
     executions = [
@@ -219,6 +234,7 @@ async def scenario(client, root, *, oauth, size, term, share, deny=False, correc
         "approvals": prompts,
         "execution_outputs": executions,
         "posts": len(wire),
+        "http_bodies": wire,
     }
 
 
