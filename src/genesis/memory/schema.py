@@ -62,6 +62,16 @@ MIGRATIONS = (
            approved_at TEXT, finished_at TEXT, previous TEXT, after_fingerprint TEXT)""",
     ),
     ("ALTER TABLE workshop_changes ADD COLUMN execution_ms INTEGER",),
+    (
+        """CREATE TABLE forge_runs (
+           id TEXT PRIMARY KEY, generation_id TEXT NOT NULL, operation TEXT NOT NULL,
+           entry TEXT NOT NULL, manifest TEXT NOT NULL, preview TEXT NOT NULL,
+           runtime TEXT NOT NULL, proposed_at TEXT NOT NULL, approved_at TEXT,
+           launched_at TEXT, finished_at TEXT, status TEXT NOT NULL
+           CHECK(status IN ('proposed','approved','denied','launched','interrupted','uncertain',
+                            'finished')),
+           result TEXT)""",
+    ),
 )
 
 

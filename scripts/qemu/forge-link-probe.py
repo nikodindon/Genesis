@@ -1,5 +1,6 @@
 """Disposable guest only: exercise the real Unix client and sandbox."""
 
+import json
 import subprocess
 import sys
 import tempfile
@@ -8,18 +9,27 @@ from pathlib import Path
 
 sys.path.insert(0, "/usr/local/lib/forge-sandbox")
 
+from genesis.forge.bridge import dispatch, reconcile  # noqa: E402
 from genesis.forge.link import Client  # noqa: E402
 from genesis.forge.plan import Operation  # noqa: E402
 from genesis.forge.prepared import LocalApproval, prepare  # noqa: E402
+from genesis.forge.results import provider_result  # noqa: E402
 from genesis.forge.sandbox import DEVELOPMENT, STAGING  # noqa: E402
 from genesis.forge.supervisor import Supervisor  # noqa: E402
+from genesis.memory.store import Store  # noqa: E402
 from genesis.tools.workspace import Workspace  # noqa: E402
 
 
 def fixture(client, root):
-    source = root / "main.py"
+    memory = Store(root / "memory")
+    memory.initialize()
+    session, _ = memory.resume()
+    turn = memory.begin(session["id"], "synthetic lab fixture", "test", "fixed")
+    project = root / "workspace"
+    project.mkdir(mode=0o700)
+    source = project / "main.py"
     source.write_text("print('Hello, Genesis Forge!')\n")
-    workspace = Workspace(root, ())
+    workspace = Workspace(project, (memory.directory,))
     preview = prepare(
         workspace,
         Operation.RUN,
@@ -31,9 +41,13 @@ def fixture(client, root):
     ticket = LocalApproval(preview, preview.digest)
     source.write_text("print('not approved')\n")
     first = client.new_id()
-    result = client.execute(preview, ticket, first)
+    memory.propose_run(first, turn, preview.snapshot.manifest, preview.digest, client.runtime)
+    memory.decide_run(first, True)
+    row = dispatch(memory, client, first, preview, ticket)
+    result = json.loads(row["result"])
     assert result["status"] == "success" and result["stdout"] == "Hello, Genesis Forge!\n"
-    assert client.receipt(first) == result
+    assert client.receipt(first)["stdout"] == result["stdout"]
+    assert provider_result(result) == {"status": "success", "output_shared": False}
     duplicate = client.execute(preview, LocalApproval(preview, preview.digest), first)
     assert duplicate == {"status": "already_consumed"}
     source.write_text("import time\nprint('waiting', flush=True)\ntime.sleep(10)\n")
@@ -57,12 +71,71 @@ def fixture(client, root):
     cancelled = client.receipt(second)
     assert cancelled["status"] == "cancelled" and cancelled["cleanup"] == "cgroup_removed"
     assert not Client(client.path, "0" * 64).available()
-    return {"hello": result, "duplicate": duplicate, "client_disconnect": cancelled}
+    recovered = correction(client, memory, turn, workspace)
+    return {
+        "hello": result,
+        "duplicate": duplicate,
+        "client_disconnect": cancelled,
+        "journal_hello_status": row["status"],
+        "correction_fixture": recovered,
+    }
+
+
+def correction(client, memory, turn, workspace):
+    module = workspace.path / "value.py"
+    module.write_text("def answer():\n    return 40\n")
+    (workspace.path / "test_value.py").write_text(
+        "import unittest\nfrom value import answer\n"
+        "class TestAnswer(unittest.TestCase):\n"
+        "    def test_answer(self):\n        self.assertEqual(answer(), 42)\n"
+    )
+
+    def proposed():
+        preview = prepare(
+            workspace,
+            Operation.TEST,
+            "test_value.py",
+            ("value.py", "test_value.py"),
+            reviewed_runtime=client.runtime,
+            resources=DEVELOPMENT,
+        )
+        run_id = client.new_id()
+        memory.propose_run(run_id, turn, preview.snapshot.manifest, preview.digest, client.runtime)
+        memory.decide_run(run_id, True)
+        return preview, run_id
+
+    preview, before = proposed()
+    failed = json.loads(
+        dispatch(memory, client, before, preview, LocalApproval(preview, preview.digest))["result"]
+    )
+    assert failed["status"] == "failed" and "40 != 42" in failed["stderr"]
+    module.write_text("def answer():\n    return 42\n")
+    corrected, after = proposed()
+    assert preview.digest != corrected.digest
+    memory.launch_run(after, corrected.digest, client.runtime)
+    result = client.execute(corrected, LocalApproval(corrected, corrected.digest), after)
+    assert result["status"] == "success"
+    # Drop delivery at the local journal boundary; recovery must only ask for the receipt.
+    restarted = Store(memory.directory)
+    restarted.initialize()
+    restarted.interrupt_runs()
+    assert restarted.runs(run_id=after)[0]["status"] == "uncertain"
+    reconcile(restarted, client, after)
+    recovered = restarted.runs(run_id=after)[0]
+    restored = json.loads(recovered["result"])
+    assert recovered["status"] == "finished" and "OK" in restored["stderr"]
+    assert client.execute(corrected, LocalApproval(corrected, corrected.digest), after) == {
+        "status": "already_consumed"
+    }
+    return {
+        "initial": failed,
+        "reconciled": restored,
+        "replay_denied": True,
+        "journal_entries": len(restarted.runs()),
+    }
 
 
 def campaign(runtime):
-    import json
-
     with tempfile.TemporaryDirectory(prefix="link-", dir=STAGING) as directory:
         root = Path(directory)
         supervisor = Supervisor(
@@ -91,8 +164,6 @@ def campaign(runtime):
 
 
 if __name__ == "__main__":
-    import json
-
     endpoint = Path(sys.argv[1])
     client = Client(endpoint, sys.argv[2])
     deadline = time.monotonic() + 2

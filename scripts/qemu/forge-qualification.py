@@ -41,6 +41,12 @@ LINK_FILES = {
     "forge-link-probe.py": f"{SANDBOX_ROOT}/forge-link-probe.py",
     "link.py": f"{SANDBOX_ROOT}/genesis/forge/link.py",
     "supervisor.py": f"{SANDBOX_ROOT}/genesis/forge/supervisor.py",
+    "bridge.py": f"{SANDBOX_ROOT}/genesis/forge/bridge.py",
+    "results.py": f"{SANDBOX_ROOT}/genesis/forge/results.py",
+    "store.py": f"{SANDBOX_ROOT}/genesis/memory/store.py",
+    "memory-schema.py": f"{SANDBOX_ROOT}/genesis/memory/schema.py",
+    "privacy.py": f"{SANDBOX_ROOT}/genesis/memory/privacy.py",
+    "presentation.py": f"{SANDBOX_ROOT}/genesis/presentation.py",
 }
 PACKAGES = {
     "bubblewrap_0.12.0-1~deb13u1_amd64.deb": (

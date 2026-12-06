@@ -12,6 +12,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 from uuid import uuid4
 
+from genesis.forge.plan import Manifest
+from genesis.forge.results import confirmed_receipt
 from genesis.memory.privacy import redact
 from genesis.memory.schema import migrate
 from genesis.presentation import terminal_text
@@ -432,6 +434,104 @@ class Store:
     def record_tool(self, turn: Generation, item) -> None:
         with self._db(write=True) as db:
             self._record_tool(db, turn, item)
+
+    def propose_run(
+        self, run_id: str, turn: Generation, plan: Manifest, preview: str, runtime: str
+    ) -> None:
+        with self._db(write=True) as db:
+            if not db.execute(
+                "SELECT 1 FROM turns WHERE id=? AND session_id=? AND generation_id=? "
+                "AND finished_at IS NULL",
+                (turn.turn_id, turn.session_id, turn.generation_id),
+            ).fetchone():
+                raise ObsoleteGeneration("Forge proposal belongs to an obsolete turn.")
+            if db.execute("SELECT count(*) FROM forge_runs").fetchone()[0] >= 512:
+                raise StorageError("Forge journal is full.")
+            db.execute(
+                """INSERT INTO forge_runs
+                   (id,generation_id,operation,entry,manifest,preview,runtime,proposed_at,status)
+                   VALUES (?,?,?,?,?,?,?,?,'proposed')""",
+                (
+                    run_id,
+                    turn.generation_id,
+                    plan.operation,
+                    plan.entry,
+                    plan.sha256,
+                    preview,
+                    runtime,
+                    now(),
+                ),
+            )
+
+    def decide_run(self, run_id: str, allow: bool) -> None:
+        with self._db(write=True) as db:
+            timestamp = now()
+            self._require(
+                db.execute(
+                    """UPDATE forge_runs SET status=?,approved_at=?,finished_at=?
+                   WHERE id=? AND status='proposed' AND EXISTS (
+                       SELECT 1 FROM turns WHERE generation_id=forge_runs.generation_id
+                       AND finished_at IS NULL)""",
+                    (
+                        "approved" if allow else "denied",
+                        timestamp if allow else None,
+                        None if allow else timestamp,
+                        run_id,
+                    ),
+                )
+            )
+
+    def launch_run(self, run_id: str, preview: str, runtime: str) -> None:
+        """Commit intent before sending the request; this is not proof of dispatch."""
+        with self._db(write=True) as db:
+            self._require(
+                db.execute(
+                    """UPDATE forge_runs SET status='launched',launched_at=?
+                   WHERE id=? AND preview=? AND runtime=? AND status='approved' AND EXISTS (
+                       SELECT 1 FROM turns WHERE generation_id=forge_runs.generation_id
+                       AND finished_at IS NULL)""",
+                    (now(), run_id, preview, runtime),
+                )
+            )
+
+    def record_run_receipt(self, run_id: str, runtime: str, receipt: dict) -> bool:
+        result = confirmed_receipt(receipt)
+        with self._db(write=True) as db:
+            return (
+                db.execute(
+                    """UPDATE forge_runs SET status=?,finished_at=?,result=?
+                   WHERE id=? AND runtime=? AND status IN ('launched','uncertain')""",
+                    (
+                        "finished" if result is not None else "uncertain",
+                        now() if result is not None else None,
+                        json.dumps(result) if result is not None else None,
+                        run_id,
+                        runtime,
+                    ),
+                ).rowcount
+                == 1
+            )
+
+    def interrupt_runs(self) -> None:
+        """Call at app startup under the instance lease; never restore an approval."""
+        with self._db(write=True) as db:
+            db.execute(
+                "UPDATE forge_runs SET status='interrupted',finished_at=? "
+                "WHERE status IN ('proposed','approved')",
+                (now(),),
+            )
+            db.execute("UPDATE forge_runs SET status='uncertain' WHERE status='launched'")
+
+    def runs(self, *, run_id: str | None = None) -> list[dict]:
+        with self._db() as db:
+            if run_id is not None:
+                rows = db.execute("SELECT * FROM forge_runs WHERE id=?", (run_id,))
+            else:
+                rows = db.execute(
+                    """SELECT id,operation,entry,status FROM forge_runs
+                       ORDER BY proposed_at DESC,id LIMIT 25"""
+                )
+            return [dict(row) for row in rows]
 
     def propose_change(self, workspace, path, action, turn=None) -> int:
         with self._db(write=True) as db:

@@ -25,7 +25,9 @@ from textual.worker import Worker
 
 from genesis.console import local_stats, reply_text, tool_summary
 from genesis.forge import DISABLED_MESSAGE
+from genesis.forge.bridge import reconcile as reconcile_forge_run
 from genesis.forge.link import Client as ForgeClient
+from genesis.forge.link import valid_id as valid_forge_id
 from genesis.memory.store import StorageError, Store, clean, data_path
 from genesis.preferences import DEFAULT_PROVIDER, Preferences, preferences_path
 from genesis.presentation import terminal_label, terminal_text
@@ -338,6 +340,7 @@ class GenesisApp(App[None]):
         if self.store:
             try:
                 await asyncio.to_thread(self.store.initialize)
+                await asyncio.to_thread(self.store.interrupt_runs)
                 await self._resume()
             except StorageError as error:
                 self.memory_status = "Unavailable"
@@ -1004,6 +1007,40 @@ class GenesisApp(App[None]):
         )
         self._append_transcript(f"{status}\n{DISABLED_MESSAGE}", "yellow")
 
+    async def _forge_history(self, run_id: str | None) -> None:
+        if self.store is None:
+            self._append_transcript("Forge journal unavailable: local memory required.", "yellow")
+            return
+        if run_id is not None and self.forge_client is not None:
+            await asyncio.to_thread(reconcile_forge_run, self.store, self.forge_client, run_id)
+        rows = await asyncio.to_thread(self.store.runs, run_id=run_id)
+        if not rows:
+            self._append_transcript(
+                "No matching Forge runs." if run_id else "No Forge runs recorded."
+            )
+            return
+        parts = ["FORGE RUN JOURNAL"]
+        for row in rows:
+            parts.append(f"{row['id']}  {row['operation']}  {row['entry']}  {row['status']}")
+            if run_id is not None:
+                parts.append(f"Manifest: {row['manifest']}\nRuntime: {row['runtime']}")
+                if row["result"]:
+                    result = json.loads(row["result"])
+                    for key in (
+                        "exit_code",
+                        "wall_ms",
+                        "cpu_usec",
+                        "memory_peak_bytes",
+                        "cleanup",
+                        "status",
+                        "truncated",
+                    ):
+                        parts.append(
+                            f"{key}: {result[key] if result[key] is not None else 'unavailable'}"
+                        )
+                    parts.extend((f"stdout:\n{result['stdout']}", f"stderr:\n{result['stderr']}"))
+        self._append_transcript("\n".join(parts))
+
     def _storage_command(self, command: str, argument: str = "") -> None:
         if not self.store:
             self._append_transcript("Persistent memory is disabled.", "yellow")
@@ -1167,7 +1204,7 @@ class GenesisApp(App[None]):
                 "/chronicle [add TEXT|export]  /backup\n"
                 "/tools  /tool [number]  /permissions  /inventory  F4 System\n"
                 "/workspace  /builder on|off  /changes  /restore ID\n"
-                "/forge (availability only)\n"
+                "/forge (availability only)  /runs  /run ID\n"
                 "Page Up/Down browses history; Ctrl+End jumps to the latest entry.\n"
                 "Ctrl+C cancels the active operation or exits when idle."
             )
@@ -1189,6 +1226,13 @@ class GenesisApp(App[None]):
                 self._start("Checking Forge lab", self._forge_status)
             else:
                 self._append_transcript(DISABLED_MESSAGE, "yellow")
+        elif message == "/runs":
+            self._start("Reading Forge journal", lambda: self._forge_history(None))
+        elif command == "/run":
+            if valid_forge_id(argument):
+                self._start("Reading Forge receipt", lambda: self._forge_history(argument))
+            else:
+                self._append_transcript("Usage: /run ID (full ID from /runs)", "yellow")
         elif message == "/builder off":
             self.executor = self.observer_executor
             self.policy = Policy(workspace=self.executor.workspace is not None)
