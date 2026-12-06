@@ -123,7 +123,7 @@ def supervisor():
     import sys
 
     from genesis.forge.plan import Operation, manifest
-    from genesis.forge.prepared import execute_approved, prepare
+    from genesis.forge.prepared import LocalApproval, execute_approved, prepare
     from genesis.forge.sandbox import DEVELOPMENT, run, runtime_profile, sample
     from genesis.tools.workspace import Workspace
 
@@ -198,7 +198,7 @@ def supervisor():
         # Fixed test-only local approval, after the exact preview is available.
         approved = selection.digest
         (root / "helper.py").write_text("message = 'not-approved'\n")
-        fresh = execute_approved(selection, approved)
+        fresh = execute_approved(selection, LocalApproval(selection, approved))
     result = {
         **observation,
         "new_supervisor": prior["supervisor"] != os.getpid(),

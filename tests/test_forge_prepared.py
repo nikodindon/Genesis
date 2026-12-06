@@ -21,8 +21,13 @@ def test_preview_is_bound_to_runtime_and_limits():
 
 def test_mismatched_preview_never_calls_sandbox(monkeypatch):
     monkeypatch.setattr(prepared, "run", lambda *a, **k: pytest.fail("Unsafe dispatch"))
+    request = selection()
+    distinct = selection()
+    assert distinct.digest == request.digest
     with pytest.raises(ValueError, match="Approval does not match"):
-        prepared.execute_approved(selection(), selection(resources=sandbox.DEVELOPMENT).digest)
+        prepared.LocalApproval(request, selection(resources=sandbox.DEVELOPMENT).digest)
+    with pytest.raises(ValueError, match="Approval does not match"):
+        prepared.execute_approved(distinct, prepared.LocalApproval(request, request.digest))
 
 
 def test_exact_bytes_and_runtime_sent_to_lab(monkeypatch):
@@ -36,7 +41,10 @@ def test_exact_bytes_and_runtime_sent_to_lab(monkeypatch):
         return {"status": "fixture"}
 
     monkeypatch.setattr(prepared, "run", run)
-    assert prepared.execute_approved(request, request.digest) == {"status": "fixture"}
+    approval = prepared.LocalApproval(request, request.digest)
+    assert prepared.execute_approved(request, approval) == {"status": "fixture"}
+    with pytest.raises(ValueError, match="already used"):
+        prepared.execute_approved(request, approval)
 
 
 def test_runtime_change_refuses_before_staging(monkeypatch, tmp_path):
@@ -44,6 +52,9 @@ def test_runtime_change_refuses_before_staging(monkeypatch, tmp_path):
     monkeypatch.setattr(sandbox, "runtime_profile", lambda: {"sha256": "b" * 64})
     monkeypatch.setattr(sandbox, "STAGING", tmp_path)
     request = selection()
+    approval = prepared.LocalApproval(request, request.digest)
     with pytest.raises(RuntimeError, match="fingerprint changed"):
-        prepared.execute_approved(request, request.digest)
+        prepared.execute_approved(request, approval)
     assert not list(tmp_path.iterdir())
+    with pytest.raises(ValueError, match="already used"):
+        prepared.execute_approved(request, approval)

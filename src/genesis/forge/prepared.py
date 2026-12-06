@@ -4,6 +4,7 @@ import hashlib
 import json
 import re
 from dataclasses import asdict, dataclass
+from threading import Lock
 
 from genesis.forge.intake import Snapshot, collect
 from genesis.forge.plan import Operation, manifest
@@ -51,10 +52,27 @@ def prepare(
     return Prepared(collect(workspace, operation, entry, paths), reviewed_runtime, resources)
 
 
-def execute_approved(prepared: Prepared, approved_digest: str, *, cancel=lambda: False) -> dict:
-    """The caller must supply a fresh, specific local approval; not a durable grant."""
-    if approved_digest != prepared.digest:
-        raise ValueError("Approval does not match the execution preview")
+class LocalApproval:
+    """In-memory permission for one dispatch, issued by a trusted local caller."""
+
+    def __init__(self, preview: Prepared, displayed_digest: str):
+        if displayed_digest != preview.digest:
+            raise ValueError("Approval does not match the execution preview")
+        self._preview: Prepared | None = preview
+        self._lock = Lock()
+
+    def consume(self, preview: Prepared) -> None:
+        with self._lock:
+            if self._preview is None:
+                raise ValueError("Execution approval already used")
+            if self._preview is not preview:
+                raise ValueError("Approval does not match the execution preview")
+            self._preview = None
+
+
+def execute_approved(prepared: Prepared, approval: LocalApproval, *, cancel=lambda: False) -> dict:
+    """Spend the local approval before any attempt, even if dispatch fails."""
+    approval.consume(prepared)
     plan = prepared.snapshot.manifest
     sources = dict(prepared.snapshot.sources)
     if manifest(plan.operation, plan.entry, sources) != plan:
