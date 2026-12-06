@@ -14,6 +14,8 @@ UNIT = "/system.slice/forge-cgroup-probe.service"
 BASE = Path("/sys/fs/cgroup") / UNIT.lstrip("/")
 STAGING = Path("/run/forge-sandbox-lab")
 WITNESS = "/system.slice/forge-service-witness.service"
+PROVENANCE = Path("/etc/forge-install-provenance.json")
+LINK_DB = Path("/var/lib/forge-cgroup-probe/link-loss.sqlite3")
 FILLER = """
 import errno, os, sys, time
 if sys.stdin.read(1) != '!':
@@ -53,10 +55,7 @@ def member(pid):
     return Path(f"/proc/{pid}/cgroup").read_text().strip()
 
 
-def witness():
-    if os.geteuid() == 0 or member(os.getpid()) != f"0::{WITNESS}":
-        raise RuntimeError("Wrong observer service")
-    request = wait("pending", 18)
+def observe_loss(request, *, expected_tasks=None):
     name = request["leaf"]
     if not re.fullmatch(r"job-[a-z0-9_]{8}", name):
         raise RuntimeError("Invalid sandbox leaf")
@@ -92,7 +91,9 @@ def witness():
             time.sleep(0.02)
         cleaned = not leaf.exists() and not (STAGING / name).exists()
         return {
-            "pass": not pending and cleaned and len(pids) == 8,
+            "pass": not pending
+            and cleaned
+            and (expected_tasks is None or len(pids) == expected_tasks),
             "old_unit_processes": len(handles),
             "observed_leaf_processes": len(pids),
             "limits_before_sigkill": limits,
@@ -107,14 +108,115 @@ def pid_is_dead(pid):
     return type(pid) is not int or pid < 2 or not Path(f"/proc/{pid}").is_dir()
 
 
-if __name__ == "__main__":
+def link_runtime():
+    if PROVENANCE.exists():
+        return json.loads(PROVENANCE.read_text()).get("link_runtime")
+    return None
+
+
+def wait_for_python():
+    deadline = time.monotonic() + 4
+    while time.monotonic() < deadline:
+        for leaf in BASE.glob("job-*"):
+            for pid in (leaf / "cgroup.procs").read_text().split():
+                try:
+                    status = Path(f"/proc/{pid}/status").read_text().splitlines()
+                    namespace_pid = next(line for line in status if line.startswith("NSpid:"))
+                    if (
+                        Path(f"/proc/{pid}/cmdline")
+                        .read_bytes()
+                        .endswith(b"run_python\0/sources/main.py\0")
+                        and namespace_pid.split()[-1] == "1"
+                    ):
+                        return leaf.name
+                except FileNotFoundError:
+                    continue
+        time.sleep(0.02)
+    raise RuntimeError("No payload process on the real link")
+
+
+def link_witness(runtime):
+    import sys
+    from concurrent.futures import ThreadPoolExecutor
+
+    sys.path.insert(0, "/usr/local/lib/forge-sandbox")
+    from genesis.forge.link import Client
+    from genesis.forge.plan import Operation
+    from genesis.forge.prepared import LocalApproval, prepare
+    from genesis.forge.sandbox import DEVELOPMENT
+    from genesis.tools.workspace import Workspace
+
+    first = wait("link-first", 18)
+    client = Client(Path(first["socket"]), runtime)
+    root = STATE / "workspace"
+    root.mkdir(mode=0o700)
+    (root / "main.py").write_text("import time\ntime.sleep(10)\n")
+    plan = prepare(
+        Workspace(root, ()),
+        Operation.RUN,
+        "main.py",
+        ("main.py",),
+        reviewed_runtime=runtime,
+        resources=DEVELOPMENT,
+    )
+    run_id = client.new_id()
+
+    def execute():
+        try:
+            return client.execute(plan, LocalApproval(plan, plan.digest), run_id)
+        except (OSError, ValueError):
+            return {"status": "no_confirmed_response"}
+
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        result = pool.submit(execute)
+        leaf = wait_for_python()
+        observed = observe_loss(
+            {"leaf": leaf, "supervisor": first["pid"], "status": "interrupted_pending"}
+        )
+        response = result.result(timeout=3)
+    second = wait("link-second", 5)
+    restarted = Client(Path(second["socket"]), runtime)
+    receipt = restarted.receipt(run_id)
+    duplicate = restarted.execute(plan, LocalApproval(plan, plan.digest), run_id)
+    observed.update(
+        {
+            "lost_response": response["status"],
+            "receipt_after_restart": receipt,
+            "duplicate": duplicate,
+            "new_supervisor": first["pid"] != second["pid"],
+        }
+    )
+    observed["pass"] &= (
+        observed["outside_witness_alive"]
+        and observed["new_supervisor"]
+        and response == {"status": "no_confirmed_response"}
+        and receipt == {"status": "uncertain"}
+        and duplicate == {"status": "already_consumed"}
+    )
+    store("link-observed", observed)
+    wait("link-done", 4)
+
+
+def link_supervisor(runtime):
+    from genesis.forge.supervisor import Supervisor
+
+    first = not (STATE / "link-first").exists()
+    endpoint = STAGING / "loss.sock"
+    server = Supervisor(endpoint, LINK_DB, runtime)
     try:
-        store("observed", witness())
-    except (OSError, RuntimeError, ValueError) as error:
-        store("observed", {"pass": False, "error": str(error)})
-    # Keep the independent witness alive through the service restart so its
-    # private RuntimeDirectory survives and a new process can verify it.
-    wait("done", 20)
+
+        def stop():
+            marker = STATE / ("link-first" if first else "link-second")
+            if not marker.exists() and endpoint.is_socket():
+                store(marker.name, {"socket": str(endpoint), "pid": os.getpid()})
+            return (STATE / "link-observed").is_file()
+
+        server.serve(stop)
+        observation = wait("link-observed", 1)
+        store("link-done", {})
+        return observation
+    finally:
+        server.db.close()
 
 
 def supervisor():
@@ -126,6 +228,9 @@ def supervisor():
     from genesis.forge.prepared import LocalApproval, execute_approved, prepare
     from genesis.forge.sandbox import DEVELOPMENT, run, runtime_profile, sample
     from genesis.tools.workspace import Workspace
+
+    if runtime := link_runtime():
+        return link_supervisor(runtime)
 
     pending = STATE / "pending"
     if not pending.exists():
@@ -219,3 +324,20 @@ def supervisor():
     )
     store("done", result)
     return result
+
+
+if __name__ == "__main__":
+    if os.geteuid() == 0 or member(os.getpid()) != f"0::{WITNESS}":
+        raise RuntimeError("Wrong observer service")
+    if runtime := link_runtime():
+        try:
+            link_witness(runtime)
+        except (OSError, RuntimeError, ValueError) as error:
+            store("link-observed", {"pass": False, "error": str(error)})
+            wait("link-done", 4)
+    else:
+        try:
+            store("observed", observe_loss(wait("pending", 18), expected_tasks=8))
+        except (OSError, RuntimeError, ValueError) as error:
+            store("observed", {"pass": False, "error": str(error)})
+        wait("done", 20)
