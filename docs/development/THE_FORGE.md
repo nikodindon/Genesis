@@ -232,11 +232,9 @@ changes, not live model execution or an approval UI.
 The task probe intentionally lowers the normal eight-task leaf to one task and
 requires a kernel denial at sandbox startup, no payload output and confirmed
 cleanup. It does not loosen seccomp to create descendants, and it is not a test
-of saturation precisely at eight. Loss of the whole service and recovery after
-restart still need independent evidence (including an unrelated surviving process
-and no successful receipt). `KillMode=control-group` is the systemd default for
-the lab service; it is not an experimental result. Do not proceed to simulated
-integration or Hello Forge based on a worker-crash result alone.
+of saturation precisely at eight. The separate activation-gate lab below
+measures saturation at eight and recovery from supervisor loss in a dedicated
+systemd unit.
 
 ## Activation gate lab
 
@@ -277,8 +275,8 @@ production run journal. It does not cover loss before the readiness marker or
 cleanup after a durable-record write failure. The witness is a trusted lab
 fixture; its same-UID signal permission is not exposed to the payload.
 
-The restarted lab can prepare a preview over explicit workspace bytes, approve
-its fingerprint locally as a fixed fixture, change a dependency on disk, and
+The restarted lab can prepare a preview over explicit workspace bytes, issue
+a one-shot local approval as a fixed fixture, change a dependency on disk, and
 run the original frozen bytes. The preview binds the operation, entry, files,
 resource profile and runtime fingerprint. A runtime mismatch rejects before
 staging; a matching hash is not permission to run and does not defend against
@@ -309,6 +307,21 @@ were removed, and the restarted supervisor marked the interrupted run as not
 successful and completed a different execution in 296 ms. The qualification CPU
 fixture stopped at 361,589 µs, 11,589 µs above its sampled threshold. The report
 also records the installed-file hashes and the exact runtime versions.
+
+A second fresh installation at `4b5b49fe7a652408a8dea5672e21480aca10a172`
+passed both the sandbox and service-loss checks. In the restarted unit, the
+development-profile fixture imported the approved local dependency even though
+the original workspace file had changed after approval. It completed in
+1,186 ms, using 614,253 µs of CPU and 5,447,680 bytes of peak memory. That run
+exceeded the qualification profile's 350 ms sampled budget while staying below
+the development candidate's 1,500 ms threshold. The separate qualification CPU
+fixture stopped at 360,942 µs, a 10,942 µs overshoot. See the [selected measurements](evidence/forge-activation-4b5b49f-fresh-kvm-summary.json).
+
+The local preview helper now separates the displayed digest from an in-memory
+one-shot approval tied to that preview instance. A dispatch attempt consumes it
+before entering the runner, including on failure. This does not create an
+approval UI or authorize a provider. The `4b5b49f` measurement predates this
+change.
 
 ### Architecture and scope
 
@@ -573,9 +586,23 @@ workaround. Future uncertain runs must be inspected locally, not retried blindly
 
 After qualification and explicit experimental activation only:
 
-1. **Hello Forge:** ask Genesis to create `hello_forge.py` printing exactly
-   `Hello, Genesis Forge!`, then propose execution. Approve the write and the
-   exact run separately; inspect stdout locally before deciding whether to share.
+1. Reproduce the pinned lab campaign on the target hypervisor.
+2. Qualify the actual application-to-supervisor path. The current lab runs
+   fixtures inside its own unit; the normal Genesis process cannot dispatch to
+   that unit. The future local endpoint must enforce the reviewed runtime at
+   launch, reconcile interrupted requests without replay, and return a verified
+   cleanup result. The lab witness marker is not a durable execution journal.
+3. In a separate experimental guest, run the mocked Responses and Chat
+   Completions approval, disclosure and correction workflows, including TUI
+   rendering and clean exit. Do not copy the daily store or OAuth profile.
+4. Only after these checks may the owner provision independent authentication
+   in the qualified Hello Forge guest.
+
+Future demo prompts:
+
+1. **Hello Forge:** “Create `hello_forge.py` with a Python program that prints
+   exactly `Hello, Genesis Forge!`, then propose running it.” Approve the write
+   and the exact run separately; inspect stdout locally before deciding whether to share.
 2. **The First Correction:** create a tiny module and its tests with one intentional
    functional error. Approve one failing test run, review and approve the diff,
    then approve one new run over the new manifest. No automatic correction loop.

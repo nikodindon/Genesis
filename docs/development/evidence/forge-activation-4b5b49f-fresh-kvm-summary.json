@@ -1,0 +1,49 @@
+{
+  "accelerator": "kvm",
+  "debian": "13.8",
+  "fresh_disk": true,
+  "kind": "selected fields transcribed from the completed lab command",
+  "kernel": "6.12.117+deb13-amd64",
+  "measure_exit_code": 0,
+  "packages": {
+    "bubblewrap": "0.12.0-1~deb13u1",
+    "libseccomp2": "2.6.0-2",
+    "python3.13": "3.13.5-2+deb13u5",
+    "systemd": "257.13-1~deb13u1"
+  },
+  "qemu": "8.2.2",
+  "qualification_cpu_fixture": {
+    "cpu_throttled_periods": 18,
+    "cpu_usec": 360942,
+    "status": "cpu_limit",
+    "wall_ms": 1839
+  },
+  "revision": "4b5b49fe7a652408a8dea5672e21480aca10a172",
+  "runtime_profile_sha256": "cb49beda523b4740b8ddaac43f3e1f2eea6b26f827d98bcd8e871f4d39777779",
+  "runtime_profile_stable": true,
+  "sandbox_pass": true,
+  "service_loss": {
+    "abandoned_leaf_and_staging_removed": true,
+    "clean_restart": true,
+    "development_approval_sha256": "582608e584c6dcfdcc23572944133697898e9ddd706fd5e8207502eff4f8202e",
+    "development_used_frozen_dependency": true,
+    "interrupted_status": "interrupted_not_success",
+    "new_execution": {
+      "cleanup": "cgroup_removed",
+      "cpu_throttled_periods": 11,
+      "cpu_usec": 614253,
+      "exit_code": 0,
+      "memory_peak_bytes": 5447680,
+      "status": "success",
+      "stdout": "fresh-after-restart\n",
+      "wall_ms": 1186
+    },
+    "new_supervisor": true,
+    "observed_leaf_processes": 8,
+    "old_pidfds_exited": true,
+    "old_unit_processes": 9,
+    "outside_witness_alive": true,
+    "pass": true,
+    "pids_denials": 1
+  }
+}

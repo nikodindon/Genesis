@@ -129,7 +129,8 @@ The roadmap describes intended milestones. A checkbox should only be marked comp
 - [x] Prepare descriptor-relative workspace snapshots and commit-pinned laboratory evidence.
 - [x] Add an opt-in unit-loss and task-saturation lab and bind local test previews to the measured runtime.
 - [ ] Qualify the production lifecycle and dependency binding before exposing any run tool.
-- [ ] Demonstrate complete service loss and restart recovery with an independent witness; then qualify mocked integration on each target guest.
+- [x] Measure supervisor `SIGKILL`, live task saturation and systemd restart with an independent witness in the KVM lab.
+- [ ] Cover additional interruption points and qualify mocked integration on each target guest before enabling execution.
 - [ ] Implement immutable intake, independent sandbox launcher and external supervision.
 - [ ] Qualify Forge separately under an unprivileged disposable VM account; no model-driven program execution yet.
 

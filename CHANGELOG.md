@@ -5,6 +5,7 @@ All notable changes to Genesis will be documented here.
 ## The Forge activation gate lab
 
 - Add an independent witness for forced supervisor loss and restart, a bounded task-saturation fixture, and a lab-only binding of frozen workspace bytes to a reviewed runtime and resource profile. Genesis execution and provider disclosure remain disabled.
+- Record two passing fresh-disk KVM campaigns, including execution from a frozen dependency after supervisor restart. Consume lab approvals on the first dispatch attempt, even if execution is refused or fails.
 
 ## The Forge reproducibility gates
 

@@ -18,7 +18,7 @@ PowerShell 5.1 users with SSH key authentication can try `scripts/qemu/windows/c
 
 The [automated Forge lab](docs/development/THE_FORGE.md#automated-debian-cgroup-lab) provisions a fresh Debian guest offline and measures cgroups with fixed fixtures. Its [experimental sandbox](docs/development/THE_FORGE.md#sandbox-fixture-campaign) is lab-only and does not enable execution in Genesis.
 
-Qualification can pin the installed code to a Git commit and report a measured runtime fingerprint. Workspace snapshot collection is being prepared separately from execution and approval.
+Qualification can pin the installed code to a Git commit and report a measured runtime fingerprint. In the lab, the launcher uses frozen workspace bytes and a local one-shot approval. Genesis itself still reports Forge as unavailable.
 
 The optional [activation-gate lab](docs/development/THE_FORGE.md#activation-gate-lab) exercises unit restart, task saturation and a frozen-source preview using fixed fixtures. It does not activate Forge in Genesis.
 

@@ -98,7 +98,9 @@ read-only mounts and a seccomp allowlist. It is not called by Genesis or its
 providers. The separate read-only intake helper reuses Workshop's workspace
 identity checks and freezes explicit source bytes. The disposable lab can bind
 that snapshot to a preview and run it against a runtime fingerprint and a fixed
-resource profile. Genesis has no approval or dispatch path for it. Lab
+resource profile. A lab approval is an in-memory object tied to that preview
+and consumed before dispatch; its digest alone is not an approval. Genesis has
+no approval or dispatch path for it. Lab
 fingerprints identify transferred files and the measured runtime, but are not
 execution authorization. A local run journal and
 separate disclosure approval are not implemented. See [the lab guide](../development/THE_FORGE.md);
