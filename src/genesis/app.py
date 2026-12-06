@@ -25,6 +25,7 @@ from textual.worker import Worker
 
 from genesis.console import local_stats, reply_text, tool_summary
 from genesis.forge import DISABLED_MESSAGE
+from genesis.forge.link import Client as ForgeClient
 from genesis.memory.store import StorageError, Store, clean, data_path
 from genesis.preferences import DEFAULT_PROVIDER, Preferences, preferences_path
 from genesis.presentation import terminal_label, terminal_text
@@ -256,6 +257,7 @@ class GenesisApp(App[None]):
         ssh_port: int = 2222,
         ascii_console: bool | None = None,
         workshop: Workshop | None = None,
+        forge_client: ForgeClient | None = None,
     ) -> None:
         super().__init__()
         self.providers = providers
@@ -272,6 +274,7 @@ class GenesisApp(App[None]):
         self.executor = executor or Executor()
         self.observer_executor = self.executor
         self.workshop = workshop
+        self.forge_client = forge_client
         self.policy = Policy(workspace=self.executor.workspace is not None)
         self.tool_limits = limits
         self.coarse_only = coarse_only
@@ -990,6 +993,17 @@ class GenesisApp(App[None]):
             lambda answer: self._storage_command("/resume", answer) if answer else None,
         )
 
+    async def _forge_status(self) -> None:
+        if self.forge_client is None:
+            return
+        reachable = await asyncio.to_thread(self.forge_client.available)
+        status = (
+            "Forge lab supervisor reachable with the configured runtime."
+            if reachable
+            else "Forge lab supervisor unavailable or runtime incompatible."
+        )
+        self._append_transcript(f"{status}\n{DISABLED_MESSAGE}", "yellow")
+
     def _storage_command(self, command: str, argument: str = "") -> None:
         if not self.store:
             self._append_transcript("Persistent memory is disabled.", "yellow")
@@ -1171,7 +1185,10 @@ class GenesisApp(App[None]):
                 f"Active: {active.path if active else 'None'}\nWorkshop candidate: {candidate}"
             )
         elif command == "/forge":
-            self._append_transcript(DISABLED_MESSAGE, "yellow")
+            if not argument and self.forge_client is not None:
+                self._start("Checking Forge lab", self._forge_status)
+            else:
+                self._append_transcript(DISABLED_MESSAGE, "yellow")
         elif message == "/builder off":
             self.executor = self.observer_executor
             self.policy = Policy(workspace=self.executor.workspace is not None)
@@ -1394,6 +1411,15 @@ async def _main(store: Store) -> None:
         )
     except ValueError:
         raise SystemExit("Genesis: invalid tool limits.") from None
+    forge_client = None
+    forge_socket = os.getenv("GENESIS_FORGE_LAB_SOCKET")
+    if forge_socket:
+        try:
+            forge_client = ForgeClient(
+                Path(forge_socket).absolute(), os.getenv("GENESIS_FORGE_LAB_RUNTIME", "")
+            )
+        except ValueError:
+            warning += "\nForge lab diagnostic unavailable: missing reviewed runtime fingerprint."
     async with httpx.AsyncClient(timeout=httpx.Timeout(60, connect=10), trust_env=False) as client:
         initial = os.getenv("GENESIS_PROVIDER") or None
         ssh_user = os.getenv("GENESIS_OAUTH_SSH_USER", "genesis")
@@ -1418,6 +1444,7 @@ async def _main(store: Store) -> None:
             store=store,
             executor=Executor(workspace),
             workshop=workshop,
+            forge_client=forge_client,
             limits=limits,
             coarse_only=os.getenv("GENESIS_TOOL_COARSE_ONLY") == "1",
         )

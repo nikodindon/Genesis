@@ -121,6 +121,32 @@ def test_forge_on_is_only_an_availability_message(tmp_path):
     asyncio.run(run())
 
 
+def test_reachable_lab_diagnostic_does_not_activate_forge(tmp_path):
+    class LabClient:
+        def available(self):
+            return True
+
+    async def run():
+        app = GenesisApp(Providers({}), Preferences(tmp_path / "prefs"), forge_client=LabClient())
+        async with app.run_test(size=(80, 25)) as pilot:
+            await pilot.pause()
+            app.query_one(Input).value = "/forge"
+            await pilot.press("enter")
+            async with asyncio.timeout(5):
+                while not any(
+                    "Forge lab supervisor reachable" in row.renderable.plain
+                    for row in app.query("#messages Static").results(Static)
+                ):
+                    await pilot.pause(0.02)
+            assert not app.policy.builder
+            assert any(
+                DISABLED_MESSAGE in row.renderable.plain
+                for row in app.query("#messages Static").results(Static)
+            )
+
+    asyncio.run(run())
+
+
 @pytest.fixture
 def launcher():
     file = Path(__file__).parents[1] / "scripts/qemu/forge-lab.py"
