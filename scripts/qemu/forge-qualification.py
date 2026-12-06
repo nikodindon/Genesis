@@ -97,7 +97,8 @@ def agent_bundle(directory: Path, revision: str) -> dict[str, bytes]:
     return {
         "agent-wheels.zip": buffer.getvalue(),
         "agent-app.zip": app,
-        "agent-runtime.conf": b"[Service]\nRuntimeMaxSec=100s\n",
+        # A printed fixture failure must still power off; SIGKILL still restarts.
+        "agent-runtime.conf": b"[Service]\nRuntimeMaxSec=100s\nSuccessExitStatus=1\n",
     }
 
 

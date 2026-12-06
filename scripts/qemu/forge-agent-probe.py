@@ -6,7 +6,7 @@ import os
 from pathlib import Path
 
 import httpx
-from textual.widgets import Input, OptionList
+from textual.widgets import Input, OptionList, Static
 
 from genesis.app import GenesisApp, Picker
 from genesis.forge.link import Client
@@ -186,7 +186,22 @@ async def scenario(client, root, *, oauth, size, term, share, deny=False, correc
             count = 2 if correction else 1
             assert len(rows) == count
             await submit(f"/run {rows[0]['id']}")
-            await until(lambda: not app.operation and "Manifest:" in visible())
+            await until(
+                lambda: (
+                    not app.operation
+                    and any(
+                        "Manifest:" in row.renderable.plain
+                        for row in app.query("#messages Static").results(Static)
+                    )
+                )
+            )
+            for _ in range(6):
+                if "Manifest:" in visible():
+                    break
+                await pilot.press("pageup")
+                await pilot.pause(0.05)
+            assert "Manifest:" in visible(), visible()
+            await pilot.press("ctrl+end")
             await submit("/forge off")
             await until(lambda: not app.policy.forge and app.policy.builder)
             await submit("/exit")
