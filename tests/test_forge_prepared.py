@@ -1,3 +1,5 @@
+from concurrent.futures import ThreadPoolExecutor
+from threading import Event
 from types import MappingProxyType
 
 import pytest
@@ -58,3 +60,25 @@ def test_runtime_change_refuses_before_staging(monkeypatch, tmp_path):
     assert not list(tmp_path.iterdir())
     with pytest.raises(ValueError, match="already used"):
         prepared.execute_approved(request, approval)
+
+
+def test_concurrent_dispatch_cannot_reuse_approval(monkeypatch):
+    request = selection()
+    approval = prepared.LocalApproval(request, request.digest)
+    entered, finish = Event(), Event()
+
+    def run(*args, **kwargs):
+        entered.set()
+        assert finish.wait(5)
+        return {"status": "fixture"}
+
+    monkeypatch.setattr(prepared, "run", run)
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        first = pool.submit(prepared.execute_approved, request, approval)
+        try:
+            assert entered.wait(5)
+            with pytest.raises(ValueError, match="already used"):
+                prepared.execute_approved(request, approval)
+        finally:
+            finish.set()
+        assert first.result(timeout=5) == {"status": "fixture"}

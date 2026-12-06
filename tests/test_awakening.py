@@ -1,7 +1,7 @@
 import asyncio
 
 from rich.text import Text
-from textual.widgets import Input, Static
+from textual.widgets import Input, OptionList, Static
 
 from genesis.app import GenesisApp, Picker
 from genesis.memory.store import Store
@@ -181,26 +181,38 @@ def test_textual_captured_stdout_can_flush(tmp_path):
 
 
 def test_persistent_session_requires_consent_before_replaying_context(tmp_path):
+    async def until(pilot, predicate):
+        async with asyncio.timeout(5):
+            while not predicate():
+                await pilot.pause(0.02)
+
     async def run():
         path = tmp_path / "private"
         app = build(tmp_path, Fake())
         app.store = Store(path)
         async with app.run_test() as pilot:
-            await pilot.pause()
+            await until(pilot, lambda: app.session and not app.operation)
             await submit(app, pilot, "/rename Long-running project")
+            await until(pilot, lambda: app.session["title"] == "Long-running project")
+            original_id = app.session["id"]
             await submit(app, pilot, "/remember Local preference")
+            await until(pilot, lambda: not app.operation)
             await submit(app, pilot, "Persist this turn")
+            await until(pilot, lambda: len(app.runtime.history) == 2 and not app.operation)
             assert len(app.runtime.history) == 2
             await submit(app, pilot, "/new Side project")
+            await until(pilot, lambda: app.session["id"] != original_id and not app.operation)
             assert not app.runtime.history and app.session_count == 2
             await submit(app, pilot, "/sessions")
-            async with asyncio.timeout(3):
-                while not isinstance(app.screen, Picker):
-                    await pilot.pause()
-            await pilot.press("down", "enter")
-            async with asyncio.timeout(3):
-                while app.operation:
-                    await pilot.pause()
+            await until(
+                pilot, lambda: isinstance(app.screen, Picker) and app.screen.query(OptionList)
+            )
+            picker = app.screen
+            picker.query_one(OptionList).highlighted = next(
+                index for index, (key, _) in enumerate(picker.options) if key == original_id
+            )
+            await pilot.press("enter")
+            await until(pilot, lambda: app.session["id"] == original_id and not app.operation)
             assert app.session["title"] == "Long-running project"
             await submit(app, pilot, "/exit")
 
@@ -208,21 +220,20 @@ def test_persistent_session_requires_consent_before_replaying_context(tmp_path):
         restarted = build(tmp_path, fake)
         restarted.store = Store(path)
         async with restarted.run_test() as pilot:
-            async with asyncio.timeout(3):
-                while restarted.operation:
-                    await pilot.pause(0.02)
+            await until(pilot, lambda: restarted.session and not restarted.operation)
             assert restarted.session["title"] == "Long-running project"
             assert "Persist this turn" in transcript(restarted)
             await submit(restarted, pilot, "Continue")
+            await until(pilot, lambda: isinstance(restarted.screen, Picker))
             assert not fake.requests and isinstance(restarted.screen, Picker)
             await pilot.press("down", "enter")
-            await pilot.pause()
+            await until(pilot, lambda: fake.requests)
             assert [message.text for message in fake.requests[0].messages][0] == "Persist this turn"
             assert all(
                 "Local preference" not in message.text for message in fake.requests[0].messages
             )
             await pilot.press("ctrl+c")
-            await pilot.pause()
+            await until(pilot, lambda: not restarted.operation)
             assert len(restarted.runtime.history) == 2
             await submit(restarted, pilot, "/exit")
         store = Store(path)
