@@ -24,6 +24,8 @@ The optional [activation-gate lab](docs/development/THE_FORGE.md#activation-gate
 
 The [Forge link lab](docs/development/THE_FORGE.md#forge-link-lab) adds a private Unix client, a supervisor-side receipt store, and a real sandbox fixture. Genesis can diagnose this link locally; execution remains unavailable to providers.
 
+The [Forge bridge](docs/development/THE_FORGE.md#forge-bridge-and-receipts) adds a local journal and read-only `/runs` and `/run ID` commands. Looking up an interrupted run can recover its receipt but never reruns it.
+
 ## Try First Tools on Linux
 
 Close older Genesis instances before upgrading a store; optionally run `/backup` first.

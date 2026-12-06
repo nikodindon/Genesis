@@ -105,9 +105,11 @@ fingerprints identify transferred files and the measured runtime, but are not
 execution authorization. The private link uses one packet per request on a
 same-account Unix socket; the lab server writes a spent run ID before dispatch
 and persists confirmed results before replying. This is a supervisor receipt
-store, not the Genesis run journal. Genesis only uses the client's read-only
-availability diagnostic. A local run journal and
-separate disclosure approval are not implemented. See [the lab guide](../development/THE_FORGE.md);
+store. The Genesis journal records proposal, approval, launch intent and measured
+result separately. `/run ID` may reconcile an uncertain row by receipt lookup
+only; no approval or source bytes are restored. Application activation, tool
+advertisement and separate disclosure approval are still unavailable. See
+[the lab guide](../development/THE_FORGE.md);
 the existing reader/writer is not an execution sandbox.
 
 ## Future console-first and portable architecture

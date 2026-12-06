@@ -2,6 +2,11 @@
 
 All notable changes to Genesis will be documented here.
 
+## The Forge agent bridge lab
+
+- Exercise supervisor loss during a real Unix request, then verify cleanup, an uncertain receipt and rejection of the spent ID after restart.
+- Add a versioned local Forge journal, frozen-preview binding, read-only receipt reconciliation, and `/runs` and `/run ID`. Test result projection with the Responses and Chat Completions serializers without enabling provider execution.
+
 ## The Forge integration lab
 
 - Add a versioned private Unix link and bounded supervisor-side SQLite receipts for fixed sandbox fixtures. Genesis can diagnose the link via `/forge`; activation, provider execution and sharing remain unavailable.

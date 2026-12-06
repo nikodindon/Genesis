@@ -1,9 +1,9 @@
 # The Forge — sandbox lab, Genesis execution disabled
 
 **Genesis cannot execute programs.** `/forge`, including `/forge on`, only
-reports unavailability. There is no integrated runner, enable switch, execution approval,
-`/runs` journal or model tool for execution. `run_command` remains disabled.
-Observer and Workshop are unchanged; there is no new SQLite migration.
+reports unavailability for execution. There is no enable switch, approval UI or
+model tool for execution. `run_command` remains disabled. Observer and Workshop
+are unchanged. `/runs` and `/run ID` read the new local journal.
 
 ## Automated Debian cgroup lab
 
@@ -354,8 +354,9 @@ again. On reopening the database, unresolved `running` receipts become
 `uncertain`; neither the code nor the approval is replayed. A run reported as
 successful requires confirmed cgroup removal. The private store is bounded at
 128 rows and stops accepting additional runs when full; do not delete the
-ledger to resume outstanding work. Genesis does not yet mirror these receipts
-into its own history. There is no model-facing output or disclosure path.
+ledger to resume outstanding work. Genesis keeps reconciled runs in a separate
+local journal, not in conversation history. There is no model-facing output or
+disclosure path.
 
 The existing commit-pinned recipe accepts `--link-runtime <reviewed SHA-256>`
 on install with `--service-loss`, and `--link` on measure. A local runtime review
@@ -392,11 +393,45 @@ The read-only Genesis diagnostic can use a locally supplied
 `GENESIS_FORGE_LAB_SOCKET` and `GENESIS_FORGE_LAB_RUNTIME`. `/forge` then probes
 the link without changing the execution policy; `/forge on` still reports that
 execution is unavailable. Neither the fixture nor the diagnostic implements
-provider advertisement, approval UI, `/runs`, `/run`, output sharing or
-First Correction. Supervisor loss on the wire and the Genesis-side journal
-commit boundary still need end-to-end coverage. The PowerShell activation-gate
-recipe remains for the prior lab scope; there is no qualified Windows
-application-integration recipe yet.
+provider advertisement, approval UI or output sharing.
+
+## Forge bridge and receipts
+
+The [fresh-disk KVM report](evidence/forge-bridge-131999f-fresh-kvm.json) at
+`131999f` exercised a real Unix request from the independent witness unit. After
+observing the sandbox Python alive in the execution leaf, the witness killed the
+supervisor. The two observed leaf processes and the supervisor exited; the
+witness survived and the leaf and its staging directory disappeared. The first
+request had no confirmed response. After systemd restarted the supervisor, the
+same durable run ID returned `uncertain`, and attempting that ID again returned
+`already_consumed`. The subsequent link fixture could complete a fresh run.
+
+Migration 8 adds the local `forge_runs` table. The Genesis store records the
+proposal, the approved preview and launch intent before a request is sent. A
+result requires a confirmed receipt and removal of the execution cgroup, or a
+confirmed cancellation before startup. After restart, an unspent approval
+becomes `interrupted`, and a launch without a confirmed receipt becomes
+`uncertain`. `/runs` lists local entries and `/run ID` can ask the supervisor for
+the receipt without resending the execution. The journal is distinct from
+conversation context and exports; it stores no source bytes or reusable grants.
+
+The standalone result projection returns only a status category and
+`output_shared: false` without separate consent. Host tests capture payloads
+from both adapter serializers and verify that a withheld fixture's output is
+absent. They do not prove an application approval or continuation workflow.
+Textual tests check that journal details render literally and do not enter
+restored context at 80×25 and 160×45 under the two TERM settings.
+
+### Windows/WHPX bridge fixture
+
+Use the [PowerShell activation-gate recipe](#activation-gate-lab), a new disk,
+and the reviewed local runtime fingerprint. Add
+`--link-runtime $runtime` to `install` and
+`--link --expect-profile $runtime` to `measure`. WHPX and the application
+campaign are not qualified. The journal fixture does not install Textual,
+providers, an OAuth profile or a daily store. Do not start the Luna/Sol recipe
+until the actual application can activate locally and both approval windows,
+provider exchanges and restart behavior have passed in the target guest.
 
 ### Architecture and scope
 
@@ -654,7 +689,8 @@ that rechecks required controls rather than trusting a previous test report.
 
 ## Recovery, demos and Sentinel
 
-There is no run state to recover in this release. If lab provisioning fails,
+`/run ID` can reconcile a journal entry when a trustworthy receipt is still
+available. If lab provisioning fails,
 verify which **lab** image the launcher was using, stop the guest normally, and
 start with a new lab directory. Never switch to a daily or archived disk as a
 workaround. Future uncertain runs must be inspected locally, not retried blindly.
