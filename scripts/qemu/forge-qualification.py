@@ -37,6 +37,11 @@ SERVICE_FILES = {
     "prepared.py": f"{SANDBOX_ROOT}/genesis/forge/prepared.py",
     "workspace.py": f"{SANDBOX_ROOT}/genesis/tools/workspace.py",
 }
+LINK_FILES = {
+    "forge-link-probe.py": f"{SANDBOX_ROOT}/forge-link-probe.py",
+    "link.py": f"{SANDBOX_ROOT}/genesis/forge/link.py",
+    "supervisor.py": f"{SANDBOX_ROOT}/genesis/forge/supervisor.py",
+}
 PACKAGES = {
     "bubblewrap_0.12.0-1~deb13u1_amd64.deb": (
         "70aca4fa8daeacb677ec00e8063eb586f08ae3d94b1f11e684370b5524c43431"
@@ -154,11 +159,16 @@ def install(
     packages: Path | None = None,
     revision: str | None = None,
     service_loss: bool = False,
+    link_runtime: str | None = None,
 ) -> None:
     if directory.exists():
         raise ValueError("Refusing to install into an existing directory")
     if service_loss and revision is None:
         raise ValueError("The service-loss lab requires a pinned revision")
+    if link_runtime is not None and (
+        not service_loss or not re.fullmatch(r"[a-f0-9]{64}", link_runtime)
+    ):
+        raise ValueError("The link lab requires --service-loss and a reviewed runtime SHA-256")
     if revision is not None:
         if packages is None or not re.fullmatch(r"[0-9a-f]{40}", revision):
             raise ValueError("--revision requires a full commit ID and --sandbox-packages")
@@ -192,11 +202,13 @@ def install(
         files, extra = sandbox_bundle(packages, revision) if packages is not None else ({}, b"")
         installed = dict(INSTALLED)
         if service_loss:
-            installed.update(SERVICE_FILES)
-            for name, dest in SERVICE_FILES.items():
+            extra_files = {**SERVICE_FILES, **(LINK_FILES if link_runtime else {})}
+            installed.update(extra_files)
+            for name, dest in extra_files.items():
+                relative = dest.removeprefix(f"{SANDBOX_ROOT}/")
                 path = (
-                    HERE.parents[1] / "src" / dest.removeprefix(f"{SANDBOX_ROOT}/")
-                    if name in {"intake.py", "prepared.py", "workspace.py"}
+                    HERE.parents[1] / "src" / relative
+                    if relative.startswith("genesis/")
                     else HERE / name
                 )
                 files[name] = source_bytes(path, revision)
@@ -207,6 +219,7 @@ def install(
         if revision is not None:
             provenance = {
                 "revision": revision,
+                **({"link_runtime": link_runtime} if link_runtime else {}),
                 "iso_sha512": iso_digest,
                 "packages_sha256": PACKAGES,
                 "installed_sha256": {
@@ -344,6 +357,7 @@ def main() -> None:
         "--revision", help="Pin the installed fixture bundle to a full Git commit"
     )
     installer.add_argument("--service-loss", action="store_true", help="Install the crash witness")
+    installer.add_argument("--link-runtime", help="Enable the link fixture with a reviewed runtime")
     probe = sub.add_parser("measure")
     probe.add_argument("directory", type=Path)
     probe.add_argument("--sandbox", action="store_true", help="Require the sandbox fixture report")
@@ -352,6 +366,7 @@ def main() -> None:
     probe.add_argument(
         "--service-loss", action="store_true", help="Require the unit crash evidence"
     )
+    probe.add_argument("--link", action="store_true", help="Require real Unix link evidence")
     args = parser.parse_args()
     if hasattr(os, "geteuid") and os.geteuid() == 0:
         parser.exit(1, "Do not run the lab as root.\n")
@@ -367,6 +382,7 @@ def main() -> None:
                 args.sandbox_packages,
                 args.revision,
                 args.service_loss,
+                args.link_runtime,
             )
         else:
             result = measure(args.directory.absolute())
@@ -381,6 +397,7 @@ def main() -> None:
                 or checks.get("groups_removed") is not True
                 or (args.sandbox and result.get("sandbox", {}).get("pass") is not True)
                 or (args.service_loss and result.get("service_loss", {}).get("pass") is not True)
+                or (args.link and result.get("link", {}).get("pass") is not True)
             ):
                 sys.exit(1)
     except (OSError, ValueError, subprocess.SubprocessError) as error:

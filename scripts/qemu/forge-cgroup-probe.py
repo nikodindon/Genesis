@@ -188,6 +188,10 @@ def main() -> dict:
         report["provenance"] = provenance
     if loss is not None:
         report["service_loss"] = loss
+    if provenance and provenance.get("link_runtime"):
+        report["link"] = runpy.run_path("/usr/local/lib/forge-sandbox/forge-link-probe.py")[
+            "campaign"
+        ](provenance["link_runtime"])
     return report
 
 
