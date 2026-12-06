@@ -2,6 +2,10 @@
 
 All notable changes to Genesis will be documented here.
 
+## The Forge integration lab
+
+- Add a versioned private Unix link and bounded supervisor-side SQLite receipts for fixed sandbox fixtures. Genesis can diagnose the link via `/forge`; activation, provider execution and sharing remain unavailable.
+
 ## The Forge activation gate lab
 
 - Add an independent witness for forced supervisor loss and restart, a bounded task-saturation fixture, and a lab-only binding of frozen workspace bytes to a reviewed runtime and resource profile. Genesis execution and provider disclosure remain disabled.

@@ -102,7 +102,11 @@ resource profile. A lab approval is an in-memory object tied to that preview
 and consumed before dispatch; its digest alone is not an approval. Genesis has
 no approval or dispatch path for it. Lab
 fingerprints identify transferred files and the measured runtime, but are not
-execution authorization. A local run journal and
+execution authorization. The private link uses one packet per request on a
+same-account Unix socket; the lab server writes a spent run ID before dispatch
+and persists confirmed results before replying. This is a supervisor receipt
+store, not the Genesis run journal. Genesis only uses the client's read-only
+availability diagnostic. A local run journal and
 separate disclosure approval are not implemented. See [the lab guide](../development/THE_FORGE.md);
 the existing reader/writer is not an execution sandbox.
 

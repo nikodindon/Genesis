@@ -22,6 +22,8 @@ Qualification can pin the installed code to a Git commit and report a measured r
 
 The optional [activation-gate lab](docs/development/THE_FORGE.md#activation-gate-lab) exercises unit restart, task saturation and a frozen-source preview using fixed fixtures. It does not activate Forge in Genesis.
 
+The [Forge link lab](docs/development/THE_FORGE.md#forge-link-lab) adds a private Unix client, a supervisor-side receipt store, and a real sandbox fixture. Genesis can diagnose this link locally; execution remains unavailable to providers.
+
 ## Try First Tools on Linux
 
 Close older Genesis instances before upgrading a store; optionally run `/backup` first.

@@ -130,6 +130,9 @@ The roadmap describes intended milestones. A checkbox should only be marked comp
 - [x] Add an opt-in unit-loss and task-saturation lab and bind local test previews to the measured runtime.
 - [ ] Qualify the production lifecycle and dependency binding before exposing any run tool.
 - [x] Measure supervisor `SIGKILL`, live task saturation and systemd restart with an independent witness in the KVM lab.
+- [x] Implement the private lab link, non-replayable supervisor receipts and a read-only Genesis diagnostic.
+- [ ] Qualify supervisor loss through the link and reconcile supervisor receipts with a Genesis run journal.
+- [ ] Complete the two-provider Hello Forge and First Correction application campaigns.
 - [ ] Cover additional interruption points and qualify mocked integration on each target guest before enabling execution.
 - [ ] Implement immutable intake, independent sandbox launcher and external supervision.
 - [ ] Qualify Forge separately under an unprivileged disposable VM account; no model-driven program execution yet.

@@ -328,6 +328,53 @@ again used the approved frozen dependency, finishing in 1,100 ms with
 (12,811 µs overshoot). Replay rejection after dispatch and after failed launch
 is covered by local unit tests.
 
+## Forge link lab
+
+The experimental client and server are `genesis.forge.link` and
+`genesis.forge.supervisor`. The client checks a private `0700` directory, a
+`0600` Unix socket owned by the local account and the peer UID (`SO_PEERCRED`).
+The server checks the peer UID too. This trusts other processes of the dedicated
+lab account; it is not authentication against a hostile process with that UID.
+The socket stays outside Bubblewrap's mount namespace and the launcher does not
+pass its descriptor to Python.
+
+Protocol v1 uses one bounded JSON packet per request over Linux
+`SOCK_SEQPACKET`. Only readiness, receipt lookup and a single structured Python
+run are supported. Each run carries the reviewed runtime hash, a unique run ID,
+the exact preview digest, an operation and entry, and the bounded explicit file
+set. The server rebuilds the manifest and development-profile preview. The
+launcher recomputes the runtime fingerprint before staging. Disconnecting the
+active request asks the runner to cancel; only the receipt can confirm the
+outcome. Requests are serial, so receipt lookup after disconnect waits for
+cleanup; there is no live progress stream.
+
+The supervisor SQLite store commits the spent ID before invoking the runner
+and commits the result before attempting delivery. A repeated ID never launches
+again. On reopening the database, unresolved `running` receipts become
+`uncertain`; neither the code nor the approval is replayed. A run reported as
+successful requires confirmed cgroup removal. The private store is bounded at
+128 rows and stops accepting additional runs when full; do not delete the
+ledger to resume outstanding work. Genesis does not yet mirror these receipts
+into its own history. There is no model-facing output or disclosure path.
+
+The existing commit-pinned recipe accepts `--link-runtime <reviewed SHA-256>`
+on install with `--service-loss`, and `--link` on measure. A local runtime review
+is mandatory; a public report is evidence for its own environment only. The
+link fixture uses the real supervisor and sandbox for a frozen Hello Forge
+program, tries its spent ID again, then closes the client channel during a
+bounded sleeping fixture and looks up the resulting receipt. This is a link
+fixture, not the Genesis/provider Hello Forge scenario.
+
+The read-only Genesis diagnostic can use a locally supplied
+`GENESIS_FORGE_LAB_SOCKET` and `GENESIS_FORGE_LAB_RUNTIME`. `/forge` then probes
+the link without changing the execution policy; `/forge on` still reports that
+execution is unavailable. Neither the fixture nor the diagnostic implements
+provider advertisement, approval UI, `/runs`, `/run`, output sharing or
+First Correction. Supervisor loss on the wire and the Genesis-side journal
+commit boundary still need end-to-end coverage. The PowerShell activation-gate
+recipe remains for the prior lab scope; there is no qualified Windows
+application-integration recipe yet.
+
 ### Architecture and scope
 
 `src/genesis/forge/sandbox.py` refuses to launch outside the expected
