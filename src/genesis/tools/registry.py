@@ -36,8 +36,24 @@ SPECS = {
             ("path", "text"),
         ),
         ToolSpec("run_command", "Reserved: structured program execution (disabled)."),
+        ToolSpec(
+            "check_python",
+            "Check Python syntax with Forge. Requires local approval.",
+            ("path", "dependencies"),
+        ),
+        ToolSpec(
+            "run_python",
+            "Run a frozen Python entry with Forge. Requires local approval.",
+            ("path", "dependencies"),
+        ),
+        ToolSpec(
+            "run_tests",
+            "Run unittest tests from one entry with Forge. Requires local approval.",
+            ("path", "dependencies"),
+        ),
     )
 }
 WORKSPACE_TOOLS = frozenset({"list_files", "read_file"})
 MUTATIONS = frozenset({"create_directory", "write_file", "edit_file"})
+FORGE = frozenset({"check_python", "run_python", "run_tests"})
 DISABLED = frozenset({"run_command"})

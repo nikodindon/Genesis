@@ -29,6 +29,13 @@ class ToolSpec:
                 "type": "object",
                 "properties": {
                     name: {
+                        "type": "array",
+                        "items": {"type": "string"},
+                        "maxItems": 7,
+                        "description": "Relative Python dependency paths, excluding entry.",
+                    }
+                    if name == "dependencies"
+                    else {
                         "type": "string",
                         "description": {
                             "path": "Relative path inside the authorized workspace.",
@@ -42,7 +49,7 @@ class ToolSpec:
             },
         }
 
-    def validate(self, raw: str) -> dict[str, str]:
+    def validate(self, raw: str) -> dict:
         def object_pairs(pairs):
             result = dict(pairs)
             if len(result) != len(pairs):
@@ -56,7 +63,16 @@ class ToolSpec:
             not isinstance(args, dict)
             or set(args) != set(self.fields)
             or any(
-                not isinstance(value, str)
+                not isinstance(value, list)
+                or len(value) > 7
+                or any(
+                    not isinstance(path, str)
+                    or not 1 <= len(path) <= 256
+                    or not workspace_path(path)
+                    for path in value
+                )
+                if name == "dependencies"
+                else not isinstance(value, str)
                 or not (
                     0 <= len(value.encode()) <= 2048 if name == "text" else 1 <= len(value) <= 256
                 )

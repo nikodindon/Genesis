@@ -1,10 +1,12 @@
 """Disposable guest only: exercise the real Unix client and sandbox."""
 
+import io
 import json
 import subprocess
 import sys
 import tempfile
 import time
+import zipfile
 from pathlib import Path
 
 sys.path.insert(0, "/usr/local/lib/forge-sandbox")
@@ -172,4 +174,43 @@ if __name__ == "__main__":
             raise RuntimeError("Pinned Forge endpoint unavailable")
         time.sleep(0.025)
     with tempfile.TemporaryDirectory(prefix="client-", dir=STAGING) as directory:
-        print(json.dumps(fixture(client, Path(directory))))
+        root = Path(directory)
+        result = fixture(client, root)
+        app_zip = Path(__file__).with_name("agent-app.zip")
+        if app_zip.is_file():
+            app = root / "agent"
+            with zipfile.ZipFile(app_zip) as archive:
+                archive.extractall(app)
+            deps = app / "dependencies"
+            with zipfile.ZipFile(app_zip.with_name("agent-wheels.zip")) as wheelhouse:
+                for name in wheelhouse.namelist():
+                    with zipfile.ZipFile(io.BytesIO(wheelhouse.read(name))) as wheel:
+                        wheel.extractall(deps)
+            script = app / "scripts/qemu/forge-agent-probe.py"
+            main = (
+                "import json,runpy,sys; from pathlib import Path; "
+                "sys.path[:0]=sys.argv[1:3]; from genesis.forge.link import Client; "
+                "probe=runpy.run_path(sys.argv[3]); "
+                "print(json.dumps(probe['campaign'](Client(Path(sys.argv[4]),sys.argv[5]),"
+                "Path(sys.argv[6]))))"
+            )
+            result["agent"] = json.loads(
+                subprocess.check_output(
+                    [
+                        sys.executable,
+                        "-I",
+                        "-B",
+                        "-c",
+                        main,
+                        str(app / "src"),
+                        str(deps),
+                        str(script),
+                        str(endpoint),
+                        client.runtime,
+                        str(app),
+                    ],
+                    env={},
+                    timeout=70,
+                )
+            )
+        print(json.dumps(result))

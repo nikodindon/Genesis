@@ -4,6 +4,7 @@
 import argparse
 import gzip
 import hashlib
+import io
 import json
 import os
 import re
@@ -11,6 +12,7 @@ import secrets
 import subprocess
 import sys
 import time
+import zipfile
 from pathlib import Path
 from tempfile import TemporaryDirectory, mkdtemp
 
@@ -66,6 +68,37 @@ def source_bytes(path: Path, revision: str | None) -> bytes:
         ["git", "-C", str(root), "show", f"{revision}:{path.relative_to(root).as_posix()}"],
         timeout=10,
     )
+
+
+def agent_bundle(directory: Path, revision: str) -> dict[str, bytes]:
+    buffer = io.BytesIO()
+    lock = source_bytes(HERE / "forge-agent-wheels.sha256", revision).decode("ascii")
+    with zipfile.ZipFile(buffer, "w") as archive:
+        for line in lock.splitlines():
+            digest, name = line.split()
+            with (directory / name).open("rb") as stream:
+                body = stream.read(2 * 1024**2 + 1)
+            if hashlib.sha256(body).hexdigest() != digest:
+                raise ValueError(f"Agent wheel digest mismatch: {name}")
+            archive.writestr(name, body)
+    app = subprocess.check_output(
+        [
+            "git",
+            "-C",
+            str(HERE.parents[1]),
+            "archive",
+            "--format=zip",
+            revision,
+            "src/genesis",
+            "scripts/qemu/forge-agent-probe.py",
+        ],
+        timeout=15,
+    )
+    return {
+        "agent-wheels.zip": buffer.getvalue(),
+        "agent-app.zip": app,
+        "agent-runtime.conf": b"[Service]\nRuntimeMaxSec=100s\n",
+    }
 
 
 def sandbox_bundle(directory: Path, revision: str | None = None) -> tuple[dict[str, bytes], bytes]:
@@ -166,11 +199,14 @@ def install(
     revision: str | None = None,
     service_loss: bool = False,
     link_runtime: str | None = None,
+    agent_wheels: Path | None = None,
 ) -> None:
     if directory.exists():
         raise ValueError("Refusing to install into an existing directory")
     if service_loss and revision is None:
         raise ValueError("The service-loss lab requires a pinned revision")
+    if agent_wheels is not None and link_runtime is None:
+        raise ValueError("Agent qualification requires the reviewed link runtime")
     if link_runtime is not None and (
         not service_loss or not re.fullmatch(r"[a-f0-9]{64}", link_runtime)
     ):
@@ -221,6 +257,17 @@ def install(
                 extra += f" && install -D -m 0644 /{name} /target{dest}".encode("ascii")
         for name in ("forge-cgroup-probe.py", "forge-cgroup-probe.service"):
             files[name] = source_bytes(HERE / name, revision)
+        if agent_wheels is not None:
+            agent_files = agent_bundle(agent_wheels, revision)
+            for name, body in agent_files.items():
+                dest = (
+                    "/etc/systemd/system/forge-cgroup-probe.service.d/agent-runtime.conf"
+                    if name == "agent-runtime.conf"
+                    else f"{SANDBOX_ROOT}/{name}"
+                )
+                installed[name] = dest
+                files[name] = body
+                extra += f" && install -D -m 0644 /{name} /target{dest}".encode("ascii")
         provenance = None
         if revision is not None:
             provenance = {
@@ -364,6 +411,7 @@ def main() -> None:
     )
     installer.add_argument("--service-loss", action="store_true", help="Install the crash witness")
     installer.add_argument("--link-runtime", help="Enable the link fixture with a reviewed runtime")
+    installer.add_argument("--agent-wheels", type=Path, help="Offline hash-pinned agent wheelhouse")
     probe = sub.add_parser("measure")
     probe.add_argument("directory", type=Path)
     probe.add_argument("--sandbox", action="store_true", help="Require the sandbox fixture report")
@@ -373,6 +421,7 @@ def main() -> None:
         "--service-loss", action="store_true", help="Require the unit crash evidence"
     )
     probe.add_argument("--link", action="store_true", help="Require real Unix link evidence")
+    probe.add_argument("--agent", action="store_true", help="Require the real TUI agent fixture")
     args = parser.parse_args()
     if hasattr(os, "geteuid") and os.geteuid() == 0:
         parser.exit(1, "Do not run the lab as root.\n")
@@ -389,6 +438,7 @@ def main() -> None:
                 args.revision,
                 args.service_loss,
                 args.link_runtime,
+                args.agent_wheels,
             )
         else:
             result = measure(args.directory.absolute())
@@ -404,6 +454,7 @@ def main() -> None:
                 or (args.sandbox and result.get("sandbox", {}).get("pass") is not True)
                 or (args.service_loss and result.get("service_loss", {}).get("pass") is not True)
                 or (args.link and result.get("link", {}).get("pass") is not True)
+                or (args.agent and result.get("link", {}).get("agent", {}).get("pass") is not True)
             ):
                 sys.exit(1)
     except (OSError, ValueError, subprocess.SubprocessError) as error:

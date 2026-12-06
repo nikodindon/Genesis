@@ -10,7 +10,7 @@ from time import perf_counter
 from genesis.providers.base import ErrorKind, ProviderError, ToolCall
 from genesis.tools.executor import Executor, encoded, scrub
 from genesis.tools.policy import Policy
-from genesis.tools.registry import MUTATIONS, SPECS
+from genesis.tools.registry import FORGE, MUTATIONS, SPECS
 
 
 @dataclass(frozen=True)
@@ -70,9 +70,11 @@ class Agent:
     record: Callable[[ToolResult], Awaitable[None]] | None = None
     propose: Callable[[tuple[ToolResult, ...]], Awaitable[None]] | None = None
     mutation: Callable[[str, dict], Awaitable[str]] | None = None
+    execution: Callable[[str, dict, int], Awaitable[dict]] | None = None
     _mutations: int = 0
     _mutation_bytes: int = 0
     _attempts: dict[bytes, str] = field(default_factory=dict, init=False)
+    _executions: set[str] = field(default_factory=set, init=False)
     _blocked: int = 0
     mutation_limit: bool = False
 
@@ -130,6 +132,26 @@ class Agent:
             except (ValueError, RecursionError):
                 status, result = "invalid", {"error": "Invalid tool arguments"}
             else:
+                if name in FORGE:
+                    outcome = {"status": "denied", "retryable": False}
+                    if self.execution and self.policy.forge and self.policy.builder:
+                        key = encoded([name, raw["path"], sorted(raw["dependencies"])])
+                        if key in self._executions:
+                            outcome = {"status": "duplicate", "retryable": False}
+                        elif len(self._executions) >= 2:
+                            outcome = {"status": "limit", "retryable": False}
+                        else:
+                            self._executions.add(key)
+                            outcome = await self.execution(name, raw, budget)
+                            outcome["retryable"] = False
+                    return ToolResult(
+                        call.id,
+                        name,
+                        {},
+                        outcome["status"],
+                        outcome,
+                        round((perf_counter() - start) * 1000),
+                    )
                 if name in MUTATIONS:
                     status, prior = await self._mutate(name, raw, budget)
                     outcome = self._mutation_result(name, status)

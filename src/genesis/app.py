@@ -5,8 +5,10 @@ import json
 import os
 import re
 import sys
+import threading
 import webbrowser
 from collections.abc import Awaitable, Callable
+from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
 from time import perf_counter
@@ -25,9 +27,15 @@ from textual.worker import Worker
 
 from genesis.console import local_stats, reply_text, tool_summary
 from genesis.forge import DISABLED_MESSAGE
+from genesis.forge.bridge import dispatch as dispatch_forge_run
 from genesis.forge.bridge import reconcile as reconcile_forge_run
 from genesis.forge.link import Client as ForgeClient
 from genesis.forge.link import valid_id as valid_forge_id
+from genesis.forge.plan import Operation
+from genesis.forge.prepared import LocalApproval
+from genesis.forge.prepared import prepare as prepare_forge
+from genesis.forge.results import provider_result
+from genesis.forge.sandbox import DEVELOPMENT, OUTPUT_CAP
 from genesis.memory.store import StorageError, Store, clean, data_path
 from genesis.preferences import DEFAULT_PROVIDER, Preferences, preferences_path
 from genesis.presentation import terminal_label, terminal_text
@@ -419,7 +427,7 @@ class GenesisApp(App[None]):
         return (
             f"\nProvider: {provider}\nModel: {model}\nLink: {self.connection}\n"
             f"Runtime: {self.operation or 'Idle'}\n"
-            f"Mode: {'Builder' if self.policy.builder else 'Observer'}\n"
+            f"Mode: {self._mode()}\n"
             f"Turns in context history: {len(self.runtime.history) // 2}\n"
             f"Memory: {self.memory_status}\n"
             f"Session: {terminal_label(self.session['title']) if self.session else '—'}\n"
@@ -427,9 +435,12 @@ class GenesisApp(App[None]):
             f"{self.stats}" + (f"\n\nLAST RESPONSE\n{self.metrics}" if self.metrics else "")
         )
 
+    def _mode(self) -> str:
+        return "Forge" if self.policy.forge else "Builder" if self.policy.builder else "Observer"
+
     def _display_status(self) -> None:
         self.query_one("#status-panel", Static).update(Text(self._status()))
-        mode = "Builder" if self.policy.builder else "Observer"
+        mode = self._mode()
         self.query_one("#conversation-heading", Static).update(Text(f"CONVERSATION | {mode}"))
         self.query_one("#activity", Static).update(Text(self.operation or self.metrics))
         self.query_one("#spinner").display = bool(self.operation)
@@ -730,6 +741,8 @@ class GenesisApp(App[None]):
 
     async def _generate(self, prompt: str) -> None:
         assert self.model is not None
+        if self.policy.forge:
+            await self._check_forge()
         prior_count = len(self.runtime.history) // 2
         sent_count = len(self.runtime.context(prompt)) // 2
         turn = None
@@ -805,6 +818,9 @@ class GenesisApp(App[None]):
                 self.workshop, self.store, proposal, self._confirm_tool, turn=turn
             )
 
+        async def execute(name: str, args: dict, budget: int) -> dict:
+            return await self._forge_execution(turn, name, args, budget)
+
         try:
             if self._cancel_generation or self._leaving_genesis:
                 raise asyncio.CancelledError
@@ -824,6 +840,7 @@ class GenesisApp(App[None]):
                     record=record,
                     propose=propose,
                     mutation=mutate,
+                    execution=execute,
                 )
                 if self.model.tools is True
                 else None,
@@ -882,6 +899,12 @@ class GenesisApp(App[None]):
                 f"WORKSPACE WRITE APPROVAL\nApply {name} once?\n"
                 f"Workspace: {data['workspace']}\nPath: {data['path']}\n\n"
                 f"{data['preview']}\n\nTab / arrows scroll the preview; default is Deny."
+            )
+        elif stage == "forge_execute":
+            title = f"FORGE EXECUTION APPROVAL\n{data['preview']}"
+        elif stage == "forge_share":
+            title = (
+                f"FORGE OUTPUT SHARING\nSend this exact result to {provider}?\n{data['preview']}"
             )
         screen = ToolApproval(title, [("no", "Deny"), ("yes", "Approve this once")])
         screen.show_diff = stage == "mutation" and name in {"edit_file", "restore"}
@@ -999,13 +1022,120 @@ class GenesisApp(App[None]):
     async def _forge_status(self) -> None:
         if self.forge_client is None:
             return
-        reachable = await asyncio.to_thread(self.forge_client.available)
+        reachable = await self._check_forge()
         status = (
             "Forge lab supervisor reachable with the configured runtime."
             if reachable
             else "Forge lab supervisor unavailable or runtime incompatible."
         )
-        self._append_transcript(f"{status}\n{DISABLED_MESSAGE}", "yellow")
+        mode = "Forge active for this process." if self.policy.forge else DISABLED_MESSAGE
+        self._append_transcript(f"{status}\n{mode}", "yellow")
+
+    async def _check_forge(self) -> bool:
+        ready = self.forge_client is not None and await asyncio.to_thread(
+            self.forge_client.available
+        )
+        if not ready and self.policy.forge:
+            self.policy = replace(self.policy, forge=False)
+            self._display_status()
+            self._append_transcript(
+                "Forge suspended: supervisor or reviewed runtime unavailable.", "yellow"
+            )
+        return ready
+
+    async def _enable_forge(self) -> None:
+        if (
+            not self.policy.builder
+            or not self.workshop
+            or not self.store
+            or self.coarse_only
+            or not await self._check_forge()
+        ):
+            self._append_transcript(DISABLED_MESSAGE, "yellow")
+            self._append_transcript(
+                "Requires active Builder, private memory and a reviewed lab supervisor.",
+                "yellow",
+            )
+            return
+        self.policy = replace(self.policy, forge=True)
+        self._display_status()
+        self._append_transcript("Forge active for this process; every execution requires approval.")
+
+    async def _forge_execution(self, turn, name: str, args: dict, budget: int) -> dict:
+        client, store, workshop = self.forge_client, self.store, self.workshop
+        if not self.policy.forge or not client or not store or not workshop or turn is None:
+            return {"status": "denied"}
+        if not await self._check_forge():
+            return {"status": "sandbox_unavailable"}
+        try:
+            path = args["path"]
+            prepared = await asyncio.to_thread(
+                prepare_forge,
+                workshop.workspace,
+                Operation(name),
+                path,
+                (path, *args["dependencies"]),
+                reviewed_runtime=client.runtime,
+                resources=DEVELOPMENT,
+            )
+        except (OSError, ValueError):
+            return {"status": "invalid"}
+        plan = prepared.snapshot.manifest
+        digest = prepared.digest
+        run_id = client.new_id()
+        await asyncio.to_thread(store.propose_run, run_id, turn, plan, digest, client.runtime)
+        sources = "\n\n".join(
+            f"{file.path} ({file.size} bytes)\n"
+            f"{json.dumps(prepared.snapshot.sources[file.path].decode())}"
+            for file in plan.files
+        )
+        details = (
+            f"{name} · entry: {path}\nManifest: {plan.sha256}\nRuntime: {client.runtime}\n"
+            f"Preview: {digest}\nDevelopment profile: No network; no arguments.\n"
+            f"CPU: {DEVELOPMENT.cpu_quota_usec // 1000} ms / 100 ms; sampled budget "
+            f"{DEVELOPMENT.cpu_budget_usec // 1000} ms. "
+            f"Wall: {DEVELOPMENT.wall_seconds} s; "
+            f"memory: {DEVELOPMENT.memory_bytes // 1024**2} MiB.\n"
+            f"8 tasks; zero swap; 32 descriptors; 1 MiB scratch; {OUTPUT_CAP} bytes per stream.\n\n"
+            f"Exact UTF-8 sources (JSON-escaped):\n{sources}"
+        )
+        approved = await self._confirm_tool("forge_execute", name, {"preview": details})
+        await asyncio.to_thread(store.decide_run, run_id, approved)
+        if not approved:
+            return {"status": "denied"}
+        cancel = threading.Event()
+        task = asyncio.create_task(
+            asyncio.to_thread(
+                dispatch_forge_run,
+                store,
+                client,
+                run_id,
+                prepared,
+                LocalApproval(prepared, digest),
+                cancel=cancel.is_set,
+            )
+        )
+        try:
+            row = await asyncio.shield(task)
+        except asyncio.CancelledError:
+            cancel.set()
+            await task
+            raise
+        if row["result"] is None:
+            await self._check_forge()
+            self._append_transcript(f"Forge {run_id}: outcome uncertain. Inspect with /run.")
+            return {"status": "uncertain"}
+        local = json.loads(row["result"])
+        self._append_transcript(
+            f"Forge {run_id} · {local['status']} · {local['cleanup']}\n"
+            f"stdout:\n{local['stdout']}\nstderr:\n{local['stderr']}"
+        )
+        shared = provider_result(local, share=True)
+        shared["retryable"] = False
+        wire = encoded(shared)
+        if len(wire) <= budget and await self._confirm_tool("forge_share", name, {"preview": wire}):
+            return shared
+        return provider_result(local)
 
     async def _forge_history(self, run_id: str | None) -> None:
         if self.store is None:
@@ -1221,6 +1351,12 @@ class GenesisApp(App[None]):
                 f"Mode: {'Builder (approved writes only)' if self.policy.builder else 'Observer'}\n"
                 f"Active: {active.path if active else 'None'}\nWorkshop candidate: {candidate}"
             )
+        elif message == "/forge off":
+            self.policy = replace(self.policy, forge=False)
+            self._display_status()
+            self._append_transcript("Forge disabled.")
+        elif message == "/forge on":
+            self._start("Checking Forge lab", self._enable_forge)
         elif command == "/forge":
             if not argument and self.forge_client is not None:
                 self._start("Checking Forge lab", self._forge_status)
