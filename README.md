@@ -14,15 +14,15 @@ Rather than providing a predefined desktop full of applications, Genesis explore
 
 PowerShell 5.1 users with SSH key authentication can try `scripts/qemu/windows/connect-oauth.ps1`; the owner reports successful sign-in on Windows; cancellation was also verified; effective renewal in the VM remains pending. See the [native console guide](docs/development/CONSOLE.md) and the [Day Zero acceptance checklist](docs/development/DAY_ZERO.md).
 
-**Project status — Forge sandbox lab (disabled in Genesis):** the owner verified Workshop creation, editing, restore and the transcript hotfix in Debian/QEMU. Genesis exposes no program runner or execution tools. Observer remains the default. See [The Builder guide](docs/development/THE_BUILDER.md) and [Forge qualification plan](docs/development/THE_FORGE.md). The verified [Day Zero backup](docs/development/DAY_ZERO.md) remains private and must not be used as the working disk.
+**Project status — experimental Forge lab:** Observer remains the default. Forge tools require a locally configured lab supervisor, active Builder and explicit `/forge on`. Each run and any output disclosure require separate local approvals. See [The Builder guide](docs/development/THE_BUILDER.md) and [Forge qualification](docs/development/THE_FORGE.md). The verified [Day Zero backup](docs/development/DAY_ZERO.md) remains private and must not be used as the working disk.
 
 The [automated Forge lab](docs/development/THE_FORGE.md#automated-debian-cgroup-lab) provisions a fresh Debian guest offline and measures cgroups with fixed fixtures. Its [experimental sandbox](docs/development/THE_FORGE.md#sandbox-fixture-campaign) is lab-only and does not enable execution in Genesis.
 
-Qualification can pin the installed code to a Git commit and report a measured runtime fingerprint. In the lab, the launcher uses frozen workspace bytes and a local one-shot approval. Genesis itself still reports Forge as unavailable.
+Qualification can pin the installed code to a Git commit and report a measured runtime fingerprint. In the lab, the launcher uses frozen workspace bytes and a local one-shot approval.
 
 The optional [activation-gate lab](docs/development/THE_FORGE.md#activation-gate-lab) exercises unit restart, task saturation and a frozen-source preview using fixed fixtures. It does not activate Forge in Genesis.
 
-The [Forge link lab](docs/development/THE_FORGE.md#forge-link-lab) adds a private Unix client, a supervisor-side receipt store, and a real sandbox fixture. Genesis can diagnose this link locally; execution remains unavailable to providers.
+The [Forge link lab](docs/development/THE_FORGE.md#forge-link-lab) adds a private Unix client, a supervisor-side receipt store, and a real sandbox fixture. The [agent assembly campaign](docs/development/THE_FORGE.md#agent-assembly-campaign) uses simulated providers through the real adapters.
 
 The [Forge bridge](docs/development/THE_FORGE.md#forge-bridge-and-receipts) adds a local journal and read-only `/runs` and `/run ID` commands. Looking up an interrupted run can recover its receipt but never reruns it.
 

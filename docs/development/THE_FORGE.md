@@ -1,9 +1,10 @@
-# The Forge — sandbox lab, Genesis execution disabled
+# The Forge — experimental lab execution
 
-**Genesis cannot execute programs.** `/forge`, including `/forge on`, only
-reports unavailability for execution. There is no enable switch, approval UI or
-model tool for execution. `run_command` remains disabled. Observer and Workshop
-are unchanged. `/runs` and `/run ID` read the new local journal.
+**Ordinary Genesis sessions start in Observer.** With a dedicated lab
+supervisor configured and reachable, `/builder on` then `/forge on` can enable
+the three structured Python tools for the current process. `/forge off` returns
+to Builder and `/builder off` returns to Observer. `run_command` remains
+disabled. `/runs` and `/run ID` read the local journal.
 
 ## Automated Debian cgroup lab
 
@@ -281,7 +282,7 @@ run the original frozen bytes. The preview binds the operation, entry, files,
 resource profile and runtime fingerprint. A runtime mismatch rejects before
 staging; a matching hash is not permission to run and does not defend against
 a privileged runtime replacement during launch. Multifile collection is not a
-transactional filesystem snapshot. There is no model-facing approval yet.
+transactional filesystem snapshot. This restart fixture does not involve a model.
 
 | Lab profile | CPU quota / 100 ms | Sampled CPU threshold | Wall | Memory |
 |---|---:|---:|---:|---:|
@@ -293,7 +294,8 @@ qualification cutoff; it remains under the outer lab memory limit of 128 MiB.
 Both profiles keep zero swap, eight tasks, 1 MiB scratch, 8 KiB per output stream,
 the same read-only filesystem and no network. CPU polling can overshoot its
 threshold; do not describe it as a strict ceiling or infer a worst-case bound
-from one measurement. No profile is enabled in the Genesis application.
+from one measurement. The experimental Genesis bridge uses the development
+profile; it cannot select the qualification profile through model tools.
 
 ### Observed service loss and saturation (KVM)
 
@@ -355,8 +357,8 @@ again. On reopening the database, unresolved `running` receipts become
 successful requires confirmed cgroup removal. The private store is bounded at
 128 rows and stops accepting additional runs when full; do not delete the
 ledger to resume outstanding work. Genesis keeps reconciled runs in a separate
-local journal, not in conversation history. There is no model-facing output or
-disclosure path.
+local journal, not in conversation history. Output can be disclosed only in a
+current tool exchange after separate local consent.
 
 The existing commit-pinned recipe accepts `--link-runtime <reviewed SHA-256>`
 on install with `--service-loss`, and `--link` on measure. A local runtime review
@@ -389,11 +391,86 @@ python3 scripts/qemu/forge-qualification.py measure "$lab" \
   --sandbox --service-loss --link --expect-revision "$rev" --expect-profile "$runtime"
 ```
 
-The read-only Genesis diagnostic can use a locally supplied
-`GENESIS_FORGE_LAB_SOCKET` and `GENESIS_FORGE_LAB_RUNTIME`. `/forge` then probes
-the link without changing the execution policy; `/forge on` still reports that
-execution is unavailable. Neither the fixture nor the diagnostic implements
-provider advertisement, approval UI or output sharing.
+Genesis uses a locally configured `GENESIS_FORGE_LAB_SOCKET` and
+`GENESIS_FORGE_LAB_RUNTIME`. `/forge` probes the link; `/forge on` also
+requires Builder, private memory and a compatible supervisor. Each turn and
+execution recheck the link. A provider cannot change the local mode.
+
+## Agent assembly campaign
+
+The fixture starts the actual Genesis Textual app on the private link and
+drives its input and approvals. It supplies fixed SSE via `httpx.MockTransport`
+to the real Responses and Chat Completions adapters. It exercises Workshop
+creation, the frozen-source approval, sandbox execution, separate output
+sharing, the local journal, and reopening the app in Observer. The correction
+uses two turns, with a Workshop edit between the failing and passing test.
+`FORGE EXECUTION APPROVAL` shows the exact sources as JSON-escaped UTF-8 so
+control characters can be reviewed without being sent to the terminal.
+`FORGE OUTPUT SHARING` previews the outgoing result; both default to Deny.
+Refusing sharing preserves the local receipt and sends only the outcome and
+no-retry metadata. The provider does not receive local transcripts or raw
+receipts; previously shared tool outputs may exist in the current turn.
+
+The installer checks every universal wheel against
+`scripts/qemu/forge-agent-wheels.sha256`, packages the selected Git revision,
+and verifies the installed bundle in the guest. Dependency acquisition is
+host-only, via the package index; the guest has no NIC. The only extra lab
+service configuration gives the outer fixture sufficient duration for Textual.
+It does not change the sandbox's time or resource limits.
+
+### PowerShell agent campaign on a fresh disk
+
+With the verified media, KVM/WHPX prerequisites and reviewed **local** runtime
+fingerprint from the earlier bridge recipe, run from the exact checkout:
+
+```powershell
+$rev = git rev-parse HEAD
+$lab = Join-Path $HOME 'Genesis-Forge-Agent-Lab' # must not exist
+$media = Join-Path $HOME 'Genesis-Forge-Media'
+$iso = Join-Path $media 'debian-13.8.0-amd64-netinst.iso'
+$wheels = Join-Path $media 'forge-agent-wheels'
+$requirements = Get-Content .\scripts\qemu\forge-agent-wheels.sha256 | ForEach-Object {
+  $filename = ($_ -split '\s+')[1]
+  $parts = $filename -split '-'
+  "$($parts[0])==$($parts[1])"
+}
+py -3 -m pip download --only-binary=:all: --no-deps --dest $wheels @requirements
+if ($LASTEXITCODE -ne 0) { throw 'Wheel download failed' }
+py -3 .\scripts\qemu\forge-qualification.py install $lab $iso `
+  --keyring (Join-Path $media 'debian-cd.gpg') `
+  --sandbox-packages (Join-Path $media 'packages') --revision $rev `
+  --service-loss --link-runtime $runtime --agent-wheels $wheels
+if ($LASTEXITCODE -ne 0) { throw 'Forge guest installation failed' }
+py -3 .\scripts\qemu\forge-qualification.py measure $lab `
+  --sandbox --service-loss --link --agent --expect-revision $rev --expect-profile $runtime
+```
+
+In the report, require all requested checks and `link.agent.pass: true`; a
+pass of only `link.pass` qualifies the earlier bridge fixture. WHPX is untested.
+The fixture uses no real OAuth profile; qualifying it is not permission to
+execute in the daily VM or on another guest.
+
+### KVM result
+
+The [fresh-disk report](evidence/forge-agent-b8fae45-fresh-kvm.json) at
+`b8fae45c9fe4b2d8d26b206cf8f9013dc91ba171` passed the real agent campaign on
+Debian 13.8 with Textual 1.0. The associated
+[HTTP request bodies](evidence/forge-agent-b8fae45-http.json) contain only
+synthetic data; request headers were not recorded. See the
+[initial failures](evidence/forge-agent-initial-failures.md) for the fixture
+and shutdown issues that preceded the clean pass.
+
+| Fixture | Result | Terminal and dimensions |
+|---|---|---|
+| Hello Forge / Responses | PASS: both approvals, expected stdout, one run, no restart replay | `linux`, 80×25 |
+| Hello Forge / Chat Completions | PASS: both approvals, expected stdout, one run, no restart replay | `xterm-256color`, 160×45 |
+| Chat Completions / refuse sharing | PASS: actual execution, local receipt, no private text in any of four request bodies, including resumed context | `linux`, 160×45 |
+| Responses / refuse execution | PASS: default Deny, one denied journal entry, no sharing window; the wrong runtime also refused activation | `xterm-256color`, 80×25 |
+| The First Correction / Chat Completions | PASS: Workshop creation and approved diff, failing result `40 != 42` sent after consent, corrected test passed, two runs in two turns | `linux`, 80×25 |
+
+The app tests drive ordinary `/exit` in Textual's headless terminal; existing
+PTY tests cover return to Bash. They do not constitute an interactive
+Forge-to-Bash test in a guest console.
 
 ## Forge bridge and receipts
 
@@ -726,11 +803,10 @@ workaround. Future uncertain runs must be inspected locally, not retried blindly
 After qualification and explicit experimental activation only:
 
 1. Reproduce the pinned lab campaign on the target hypervisor.
-2. Qualify the actual application-to-supervisor path. The current lab runs
-   fixtures inside its own unit; the normal Genesis process cannot dispatch to
-   that unit. The future local endpoint must enforce the reviewed runtime at
-   launch, reconcile interrupted requests without replay, and return a verified
-   cleanup result. The lab witness marker is not a durable execution journal.
+2. Qualify the actual application-to-supervisor path on the intended guest,
+   including the reviewed runtime check at launch, receipt reconciliation
+   without replay, and verified cleanup. The disposable fixture's endpoint
+   serves only its campaign; it is not a persistent service for a daily session.
 3. In a separate experimental guest, run the mocked Responses and Chat
    Completions approval, disclosure and correction workflows, including TUI
    rendering and clean exit. Do not copy the daily store or OAuth profile.

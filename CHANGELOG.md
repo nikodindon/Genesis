@@ -2,6 +2,11 @@
 
 All notable changes to Genesis will be documented here.
 
+## The Forge final assembly
+
+- Add explicit lab-only Forge activation, `check_python`, `run_python` and `run_tests` through the existing agent, and separate default-Deny execution and sharing approvals. Keep the existing sandbox, journal, turn budgets and disabled `run_command`.
+- Add an offline, commit-pinned Textual qualification campaign with the real Responses and Chat Completions serializers.
+
 ## The Forge agent bridge lab
 
 - Exercise supervisor loss during a real Unix request, then verify cleanup, an uncertain receipt and rejection of the spent ID after restart.

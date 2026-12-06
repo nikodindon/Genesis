@@ -88,27 +88,28 @@ that response cannot dispatch tools. Adapters keep mutation arguments, local dif
 and recovery data out of the replayed tool calls. Outcome objects use fixed wording
 and distinguish a confirmed commit from an unknown disk state.
 
-## The Forge (not enabled)
+## The Forge (experimental lab)
 
 `genesis.forge` defines exact input manifests and a read-only prerequisite
 inventory. The experimental launcher is used only by the disposable lab's
 dedicated systemd service with fixed synthetic inputs. It stages the manifest's
 bytes, gates launch on verified cgroup membership, and enters Bubblewrap with
-read-only mounts and a seccomp allowlist. It is not called by Genesis or its
-providers. The separate read-only intake helper reuses Workshop's workspace
+read-only mounts and a seccomp allowlist. Genesis talks to it through the lab
+client; providers never access the endpoint. The intake helper reuses Workshop's workspace
 identity checks and freezes explicit source bytes. The disposable lab can bind
 that snapshot to a preview and run it against a runtime fingerprint and a fixed
 resource profile. A lab approval is an in-memory object tied to that preview
-and consumed before dispatch; its digest alone is not an approval. Genesis has
-no approval or dispatch path for it. Lab
+and consumed before dispatch; its digest alone is not an approval. Lab
 fingerprints identify transferred files and the measured runtime, but are not
 execution authorization. The private link uses one packet per request on a
 same-account Unix socket; the lab server writes a spent run ID before dispatch
 and persists confirmed results before replying. This is a supervisor receipt
 store. The Genesis journal records proposal, approval, launch intent and measured
 result separately. `/run ID` may reconcile an uncertain row by receipt lookup
-only; no approval or source bytes are restored. Application activation, tool
-advertisement and separate disclosure approval are still unavailable. See
+only; no approval or source bytes are restored. The experimental TUI advertises
+Forge only after explicit local activation with an available lab supervisor.
+Execution approval binds the frozen preview; a separate decision controls the
+provider projection. See
 [the lab guide](../development/THE_FORGE.md);
 the existing reader/writer is not an execution sandbox.
 

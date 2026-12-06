@@ -128,12 +128,13 @@ The roadmap describes intended milestones. A checkbox should only be marked comp
 - [x] Add an experimental lab-only Bubblewrap/seccomp launcher and fixed Python fixtures.
 - [x] Prepare descriptor-relative workspace snapshots and commit-pinned laboratory evidence.
 - [x] Add an opt-in unit-loss and task-saturation lab and bind local test previews to the measured runtime.
-- [ ] Qualify the production lifecycle and dependency binding before exposing any run tool.
+- [ ] Qualify the production lifecycle and dependency binding outside the disposable lab.
 - [x] Measure supervisor `SIGKILL`, live task saturation and systemd restart with an independent witness in the KVM lab.
 - [x] Implement the private lab link, non-replayable supervisor receipts and a read-only Genesis diagnostic.
 - [x] Qualify supervisor loss through the real link; keep its recovered receipt uncertain and reject replay.
 - [x] Add the Genesis run journal and receipt-only reconciliation.
-- [ ] Complete the two-provider Hello Forge and First Correction application campaigns.
+- [x] Connect experimental local activation, structured tools and distinct execution and sharing decisions.
+- [x] Run both simulated Hello Forge adapters and The First Correction through the real sandbox on a fresh KVM guest.
 - [ ] Cover additional interruption points and qualify mocked integration on each target guest before enabling execution.
 - [ ] Implement immutable intake, independent sandbox launcher and external supervision.
 - [ ] Qualify Forge separately under an unprivileged disposable VM account; no model-driven program execution yet.
