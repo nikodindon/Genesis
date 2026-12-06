@@ -1334,7 +1334,7 @@ class GenesisApp(App[None]):
                 "/chronicle [add TEXT|export]  /backup\n"
                 "/tools  /tool [number]  /permissions  /inventory  F4 System\n"
                 "/workspace  /builder on|off  /changes  /restore ID\n"
-                "/forge (availability only)  /runs  /run ID\n"
+                "/forge [on|off]  /runs  /run ID\n"
                 "Page Up/Down browses history; Ctrl+End jumps to the latest entry.\n"
                 "Ctrl+C cancels the active operation or exits when idle."
             )
@@ -1348,7 +1348,7 @@ class GenesisApp(App[None]):
             active = self.executor.workspace
             candidate = self.workshop.workspace.path if self.workshop else "Unavailable / unset"
             self._append_transcript(
-                f"Mode: {'Builder (approved writes only)' if self.policy.builder else 'Observer'}\n"
+                f"Mode: {self._mode()}\n"
                 f"Active: {active.path if active else 'None'}\nWorkshop candidate: {candidate}"
             )
         elif message == "/forge off":

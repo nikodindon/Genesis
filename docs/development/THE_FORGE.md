@@ -472,6 +472,12 @@ The app tests drive ordinary `/exit` in Textual's headless terminal; existing
 PTY tests cover return to Bash. They do not constitute an interactive
 Forge-to-Bash test in a guest console.
 
+A [follow-up on a corrected disposable copy](evidence/forge-agent-0762fc4-cancellation-kvm.json)
+at `0762fc4` pressed Ctrl+C during an actual running program at 80×25 under
+`xterm-256color`. `/run ID` recovered `cancelled` with `cgroup_removed` and
+the private stdout marker; neither of the two HTTP request bodies contained it.
+No sharing dialog was opened and no generation was replayed on reopening.
+
 ## Forge bridge and receipts
 
 The [fresh-disk KVM report](evidence/forge-bridge-131999f-fresh-kvm.json) at
