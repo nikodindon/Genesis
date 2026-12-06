@@ -9,6 +9,7 @@ import httpx
 from textual.widgets import Input, OptionList
 
 from genesis.app import GenesisApp, Picker
+from genesis.forge.link import Client
 from genesis.memory.store import Store
 from genesis.preferences import Preferences
 from genesis.providers.chat_completions import ChatCompletions
@@ -95,16 +96,16 @@ async def scenario(client, root, *, oauth, size, term, share, deny=False, correc
             [python("run_tests", "test_value.py", "value.py")],
             [],
         ]
-    private = not share and not deny
-    expected_posts = len(rounds)
-    if private:
-        rounds.append([])
     else:
         rounds = [
             [write("hello_forge.py", "print('Hello, Genesis Forge!')\n")],
             [python("run_python", "hello_forge.py")],
             [],
         ]
+    private = not share and not deny
+    expected_posts = len(rounds)
+    if private:
+        rounds.append([])
     wire = []
 
     def handle(request):
@@ -148,6 +149,12 @@ async def scenario(client, root, *, oauth, size, term, share, deny=False, correc
             await until(lambda: isinstance(app.screen, Picker))
             await pilot.press("down", "enter")
             await until(lambda: app.policy.builder and not app.operation)
+            if deny and isinstance(client, Client):
+                app.forge_client = Client(client.path, "0" * 64)
+                await submit("/forge on")
+                await until(lambda: not app.operation)
+                assert not app.policy.forge
+                app.forge_client = client
             await submit("/forge on")
             await until(lambda: app.policy.forge and not app.operation)
             assert "CONVERSATION | Forge" in visible()
@@ -180,6 +187,8 @@ async def scenario(client, root, *, oauth, size, term, share, deny=False, correc
             assert len(rows) == count
             await submit(f"/run {rows[0]['id']}")
             await until(lambda: not app.operation and "Manifest:" in visible())
+            await submit("/forge off")
+            await until(lambda: not app.policy.forge and app.policy.builder)
             await submit("/exit")
 
         restored = GenesisApp(
