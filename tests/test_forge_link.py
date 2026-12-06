@@ -50,6 +50,15 @@ def test_packet_rejects_truncation_and_version():
             link.receive(reader)
 
 
+def test_client_refuses_exposed_socket(paths):
+    endpoint, _ = paths
+    with socket.socket(socket.AF_UNIX, socket.SOCK_SEQPACKET) as listener:
+        listener.bind(str(endpoint))
+        endpoint.chmod(0o666)
+        with pytest.raises(ValueError, match="ownership or permissions"):
+            link.Client(endpoint, RUNTIME).request({"op": "status"})
+
+
 def test_durable_receipt_blocks_replay_and_refuses_unconfirmed_success(paths, monkeypatch):
     command = request()
     monkeypatch.setattr(supervisor, "execute_approved", lambda *a, **k: {"status": "success"})

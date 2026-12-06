@@ -365,6 +365,29 @@ program, tries its spent ID again, then closes the client channel during a
 bounded sleeping fixture and looks up the resulting receipt. This is a link
 fixture, not the Genesis/provider Hello Forge scenario.
 
+**KVM result: link PASS, application integration PARTIAL.** On a fresh
+Debian 13.8 disk, the [commit-pinned report](evidence/forge-link-b3b27e4-fresh-kvm.json)
+at `b3b27e4b76bc795db8608ad6ea3738979848f7ab` records the true sandbox printing
+`Hello, Genesis Forge!` from the frozen source, with cgroup removal confirmed.
+The same run ID returned `already_consumed`. The second program printed
+`waiting` before the connection closed; its receipt confirmed `cancelled` and
+group removal. The fixture refused a different runtime fingerprint. The
+separate systemd witness also passed, but its `SIGKILL` was not delivered
+during a link request. SQLite reopen and uncertain-receipt reconciliation for
+the link are unit-test evidence only.
+
+On KVM, from the reviewed checkout with `$media`, `$iso` and a new `$lab`
+as above, set `runtime` from the review of the target lab's software and run:
+
+```bash
+rev=$(git rev-parse HEAD)
+python3 scripts/qemu/forge-qualification.py install "$lab" "$media/$iso" \
+  --keyring "$media/debian-cd.gpg" --sandbox-packages "$media/packages" \
+  --revision "$rev" --service-loss --link-runtime "$runtime" &&
+python3 scripts/qemu/forge-qualification.py measure "$lab" \
+  --sandbox --service-loss --link --expect-revision "$rev" --expect-profile "$runtime"
+```
+
 The read-only Genesis diagnostic can use a locally supplied
 `GENESIS_FORGE_LAB_SOCKET` and `GENESIS_FORGE_LAB_RUNTIME`. `/forge` then probes
 the link without changing the execution policy; `/forge on` still reports that
